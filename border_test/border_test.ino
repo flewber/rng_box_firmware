@@ -4,6 +4,10 @@
 // partial refreshes with the candidate, each followed by power off, like the real
 // device. The screen names the candidate and step; watch the strip outside the drawn
 // border for about 3 s after each update.
+// Run 1 (2026-12-04): ghost only with 0x00; none with 0x01 when powered off at once.
+// Run 2 (CONFIRM_POWER_ON): 0x01 only, alternating "power left on 1.5 s after the
+// partial" (as in T002 phase 1) with "power off at once", to test whether the ghost
+// comes from the analog supply staying on.
 // 0x3C bits: [7:6] 00 follow LUT, 01 fixed level, 10 VCOM, 11 high-Z;
 //            [5:4] fixed level (00 VSS, 01 VSH1, 10 VSL, 11 VSH2); [1:0] LUT number.
 #include <SPI.h>
@@ -14,9 +18,14 @@
 constexpr int PIN_CS = 17, PIN_DC = 20, PIN_RST = 21, PIN_BUSY = 22;
 constexpr int PIN_SCK = 18, PIN_MOSI = 19;
 constexpr int W = 400, H = 300, PARTIALS = 3;
+constexpr bool CONFIRM_POWER_ON = true;
 
 struct Candidate { uint8_t value; const char* name; };
-const Candidate CANDIDATES[] = {
+const Candidate CONFIRM[] = {
+  {0x01, "A: power on 1.5 s"},
+  {0x01, "B: power off at once"},
+};
+const Candidate SWEEP[] = {
   {0x01, "LUT1 (GxEPD2 now)"},
   {0x05, "LUT1, bit2 (Waveshare)"},
   {0x03, "LUT3"},
@@ -24,6 +33,8 @@ const Candidate CANDIDATES[] = {
   {0xC0, "high-Z"},
   {0x00, "LUT0"},
 };
+const Candidate* CANDIDATES = CONFIRM_POWER_ON ? CONFIRM : SWEEP;
+const int N_CAND = CONFIRM_POWER_ON ? 2 : sizeof SWEEP / sizeof SWEEP[0];
 
 GxEPD2_BW<GxEPD2_420_GDEY042T81, GxEPD2_420_GDEY042T81::HEIGHT>
   display(GxEPD2_420_GDEY042T81(PIN_CS, PIN_DC, PIN_RST, PIN_BUSY));
@@ -35,7 +46,7 @@ void render(GFXcanvas1& c, int cand, int step) {  // step 0 = full refresh
   c.drawRect(4, 4, W - 8, H - 8, 0);
   c.setTextColor(0);
   c.setFont(&FreeMonoBold12pt7b);
-  c.setCursor(16, 32); c.printf("T016 border %d of %d", cand + 1, (int)(sizeof CANDIDATES / sizeof CANDIDATES[0]));
+  c.setCursor(16, 32); c.printf("T016 border %d of %d", cand + 1, N_CAND);
   c.setFont(&FreeSansBold24pt7b); c.setTextSize(2);
   c.setCursor(16, 130); c.printf("0x%02X", CANDIDATES[cand].value);
   c.setTextSize(1);
@@ -58,8 +69,8 @@ void setup() {
   for (uint32_t t0 = millis(); !Serial && millis() - t0 < 3000;) delay(10);
   SPI.setSCK(PIN_SCK); SPI.setTX(PIN_MOSI);
   Serial.println("\n=== border_test ===");
-  const int n = sizeof CANDIDATES / sizeof CANDIDATES[0];
-  for (int cand = 0; cand < n; cand++) {
+  for (int round = 0; round < (CONFIRM_POWER_ON ? 2 : 1); round++)
+  for (int cand = 0; cand < N_CAND; cand++) {
     display.init(0, false, 2, false);
     display.epd2.selectFastFullUpdate(true);
     render(nextFrame, cand, 0);
@@ -76,6 +87,7 @@ void setup() {
       display.epd2.writeImage(nextFrame.getBuffer(), 0, 0, W, H);
       rawCmd(0x3C, CANDIDATES[cand].value);  // after the writes: GxEPD2 init runs lazily
       display.epd2.refresh(0, 0, W, H);
+      if (CONFIRM_POWER_ON && cand == 0) delay(1500);  // analog supply still on (0xFC)
       display.hibernate();  // power off + deep sleep, like the real device
       Serial.printf("  partial %d\n", step);
       delay(4000);
