@@ -6,6 +6,7 @@
 // context/epaper-refresh.md for the manufacturer guidance). A new seed when the pattern dies or repeats (ring of 30 hashes).
 #include <SPI.h>
 #include <GxEPD2_BW.h>
+#include <trng.h>  // direct TRNG driver, D018
 
 constexpr int PIN_CS = 17, PIN_DC = 20, PIN_RST = 21, PIN_BUSY = 22;
 constexpr int PIN_SCK = 18, PIN_MOSI = 19;
@@ -19,7 +20,7 @@ uint32_t hashes[RING], gen = 0, seedNo = 0;
 
 void seed() {
   for (int y = 0; y < GH; y++)
-    for (int x = 0; x < GW; x++) grid[y][x] = (rp2040.hwrand32() % 100) < 30;  // 30% alive
+    for (int x = 0; x < GW; x++) grid[y][x] = trng_uniform(100) < 30;  // 30% alive, unbiased (D018)
   memset(hashes, 0, sizeof hashes);
   gen = 0; seedNo++;
 }

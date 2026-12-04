@@ -5,6 +5,7 @@
 #include <GxEPD2_BW.h>
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <Fonts/FreeMonoBold12pt7b.h>
+#include <trng.h>  // direct TRNG driver, D018
 
 // Pins: context/integration-plan.md in rng_box_planning.
 constexpr int PIN_CS = 17, PIN_DC = 20, PIN_RST = 21, PIN_BUSY = 22;
@@ -50,7 +51,7 @@ void setup() {
     display.setFont(&FreeMonoBold12pt7b);
     display.setCursor(24, 110);
     display.print("hello from the TRNG:");
-    drawNumber(rp2040.hwrand32());
+    drawNumber(trng_u32());
     display.setCursor(24, 270);
     display.print("no radio. ever.");
   } while (display.nextPage());
@@ -58,7 +59,7 @@ void setup() {
 
   for (int i = 1; i <= 10; i++) {
     delay(5000);
-    uint32_t v = rp2040.hwrand32();
+    uint32_t v = trng_u32();
     t = millis();
     display.setPartialWindow(WX, WY, WW, WH);
     display.firstPage();
