@@ -6,7 +6,18 @@ seeded from the RP2350 hardware TRNG, a clock with a Y2038 countdown, and Conway
 
 There is no Wi-Fi or Bluetooth hardware on the device.
 
-## Build
-Being reworked (2026-12-03). See the planning repo.
+## Build and flash (from Linux, no IDE)
+Toolchain versions are pinned per sketch in `sketch.yaml` (arduino-pico 6.4.0, GxEPD2 1.6.9).
+
+1. Install arduino-cli (1.6.0 used) and add the core index:
+   `arduino-cli config add board_manager.additional_urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json`
+2. One time: `sudo install -m644 tools/60-rp2-picotool.rules /etc/udev/rules.d/` so picotool can reach the board.
+3. `tools/deploy.sh <sketch_dir>` builds and flashes over USB. The first flash of a blank Pico 2 needs BOOTSEL; after that it reboots itself.
+
+## Contents
+| Folder | Purpose |
+|---|---|
+| `hello_display/` | First light: full refresh, then 10 partial refreshes of TRNG numbers with timing over serial |
+| `tools/` | deploy script, udev rule |
 
 Copyright (c) 2026 Alec Steinkraus.
