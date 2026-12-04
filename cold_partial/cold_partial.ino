@@ -7,7 +7,10 @@
 // sleep mode 2 (0x10 = 0x03, RAM not retained) plus a hardware reset. Then 3 control
 // cycles that skip the old-frame write: if the RAM really was wiped, these garble.
 // Phase 2 (real power cuts): every later boot draws the next frame. Unplug USB, wait
-// 5 s, plug back in. The frame counter is kept in flash: BENCH TOOL ONLY, the real
+// 5 s, plug back in. Frames 73 and 74 are controls (no old-frame restore), frame 75 is a
+// full refresh to clean up after them.
+// Result 2026-12-04: phase 1 controls looked clean, so mode 2 did NOT wipe the RAM
+// (inference) and phase 1 proves little. Phase 1 is now off; phase 2 is the real test. The frame counter is kept in flash: BENCH TOOL ONLY, the real
 // firmware never writes flash on routine wakes.
 #include <SPI.h>
 #include <EEPROM.h>
@@ -18,6 +21,15 @@
 constexpr int PIN_CS = 17, PIN_DC = 20, PIN_RST = 21, PIN_BUSY = 22;
 constexpr int PIN_SCK = 18, PIN_MOSI = 19;
 constexpr int W = 400, H = 300, CYCLES = 60, CONTROLS = 3;
+constexpr bool RUN_PHASE1 = false;  // already run 2026-12-04; true to repeat it
+constexpr uint32_t FIRST_COLD = CYCLES + CONTROLS + 1;  // frame 64, drawn by full refresh
+
+// Tag text drawn into phase 2 frame n (must be reproducible to restore frame n - 1).
+const char* coldTag(uint32_t n) {
+  if (n == FIRST_COLD || n == 75) return "full";
+  if (n == 73 || n == 74) return "cold-ctl";
+  return "cold";
+}
 
 GxEPD2_BW<GxEPD2_420_GDEY042T81, GxEPD2_420_GDEY042T81::HEIGHT>
   display(GxEPD2_420_GDEY042T81(PIN_CS, PIN_DC, PIN_RST, PIN_BUSY));
@@ -90,10 +102,26 @@ void setup() {
 
   EEPROM.begin(256);
   Saved s; EEPROM.get(0, s);
-  if (s.magic == buildMagic()) {  // phase 2: we got here through a real power cut
+  if (s.magic == buildMagic() || !RUN_PHASE1) {
+    if (s.magic != buildMagic()) {  // fresh flash with phase 1 off: start phase 2 cleanly
+      render(nextFrame, FIRST_COLD, "full");
+      display.epd2.writeImageForFullRefresh(nextFrame.getBuffer(), 0, 0, W, H);
+      display.epd2.refresh(false);
+      s = {buildMagic(), FIRST_COLD}; EEPROM.put(0, s); EEPROM.commit();
+      display.hibernate();
+      Serial.printf("\n=== phase 2 start: frame %lu full. Unplug USB, wait 5 s, plug back in. ===\n", (unsigned long)FIRST_COLD);
+      return;
+    }
     uint32_t n = s.frame + 1;
-    Serial.printf("\n=== cold_partial phase 2, real power cut, frame %lu ===\n", (unsigned long)n);
-    partialFrame(n, "cold", n - 1 == CYCLES + CONTROLS + 1 ? "full" : "cold");
+    const char* tag = coldTag(n);
+    Serial.printf("\n=== cold_partial phase 2, real power cut, frame %lu %s ===\n", (unsigned long)n, tag);
+    if (strcmp(tag, "full") == 0) {
+      render(nextFrame, n, tag);
+      display.epd2.writeImageForFullRefresh(nextFrame.getBuffer(), 0, 0, W, H);
+      display.epd2.refresh(false);
+    } else {
+      partialFrame(n, tag, strcmp(tag, "cold-ctl") == 0 ? nullptr : coldTag(n - 1));
+    }
     s.frame = n; EEPROM.put(0, s); EEPROM.commit();
     display.hibernate();
     Serial.println("done. Unplug USB, wait 5 s, plug back in for the next frame.");
