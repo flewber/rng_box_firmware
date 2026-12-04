@@ -1,0 +1,14 @@
+# Pinned toolchain so anyone can rebuild the exact same firmware (D013).
+# trng/ is this repo's TRNG driver (T020, D018), used as a local library.
+profiles:
+  pico2:
+    fqbn: rp2040:rp2040:rpipico2
+    platforms:
+      - platform: rp2040:rp2040 (6.4.0)
+        platform_index_url: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+    libraries:
+      - GxEPD2 (1.6.9)
+      - Adafruit GFX Library (2.0.0)
+      - Adafruit BusIO (1.17.4)
+      - dir: ../trng
+default_profile: pico2

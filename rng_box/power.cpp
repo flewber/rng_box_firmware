@@ -1,0 +1,35 @@
+#include "power.h"
+#include "config.h"
+
+void power_hold() {
+  pinMode(cfg::PIN_HOLD, OUTPUT);
+  digitalWrite(cfg::PIN_HOLD, HIGH);
+}
+
+bool power_usb_present() {
+  pinMode(cfg::PIN_VBUS_SENSE, INPUT);
+  return digitalRead(cfg::PIN_VBUS_SENSE) == HIGH;
+}
+
+float power_vsys_volts() {
+  analogReadResolution(12);
+  uint32_t sum = 0;
+  for (int i = 0; i < 8; i++) sum += analogRead(cfg::PIN_VSYS_ADC);
+  return sum / 8.0f * 3.3f / 4095.0f * 3.0f;  // nominal; T011 calibrates under load
+}
+
+bool power_battery_low() {
+  return false;  // T011: voltage-to-% table for the 5200 mAh pack (D011), true below 15%
+}
+
+void power_release() {
+  if (cfg::STAY_ON_WITH_USB && power_usb_present()) return;
+  Serial.flush();
+  digitalWrite(cfg::PIN_HOLD, LOW);
+  uint32_t t0 = millis();
+  while (millis() - t0 < cfg::LATCH_OFF_WAIT_MS) delay(10);
+  // Still running: no latch fitted, USB plugged in after the check, or a wake source
+  // (RTC alarm, held button) is holding GATE low. Hold the rail again and let the
+  // caller wait for a wake in software.
+  digitalWrite(cfg::PIN_HOLD, HIGH);
+}

@@ -1,0 +1,340 @@
+#include "ui.h"
+#include "config.h"
+#include "display.h"
+#include "draw.h"
+#include "modes.h"
+#include "power.h"
+#include "rtc.h"
+#include "settings.h"
+
+namespace {
+enum class Screen : uint8_t { Home, RngMenu, ModePage, Settings };
+// Awake: interactive. Standby: the standby screen is up and HOLD was released, but the
+// board is still powered (USB, no latch fitted); wakes are detected in software.
+enum class Phase : uint8_t { Awake, Standby };
+
+// Panel tag: what the panel shows when the board powers off, kept in the DS3231 scratch
+// (rtc.h) so the next boot can re-render it into the old-frame RAM and use a partial
+// refresh (T002) with no flash write. Layout: magic 8 | kind 4 | battery_low 1 (+3) | data 16.
+enum class PanelKind : uint8_t { None = 0, StandbyStatic = 1, StandbyClock = 2, White = 3 };
+constexpr uint32_t TAG_MAGIC = 0xA5;
+
+uint32_t make_tag(PanelKind k, bool battery_low, uint16_t data) {
+  return TAG_MAGIC << 24 | (uint32_t)k << 20 | (uint32_t)battery_low << 16 | data;
+}
+
+const char* const HOME_ITEMS[] = {"RNG", "Clock", "Game of Life"};
+constexpr uint8_t HOME_GEAR = 3;  // cursor index of the gear
+enum SettingsItem : uint8_t { SET_GENERATE, SET_STANDBY, SET_BATTERY, SET_STORAGE, SET_ABOUT, SET_COUNT };
+
+Screen screen = Screen::Home;
+Phase phase = Phase::Awake;
+ModeId cur_mode = ModeId::Coin;
+uint8_t home_sel = 0, rng_sel = 0, set_sel = 0;
+bool dirty = true;
+Refresh pending_hint = Refresh::Auto;
+uint32_t last_input_ms = 0, last_alarm_poll_ms = 0;
+uint32_t panel_tag = 0;
+bool rtc_ok = false;
+bool standby_armed = false;  // software standby wakes only after all buttons were released
+
+// ---------- standby screens ----------
+
+void render_standby_static(GFXcanvas1& c, bool battery_low) {
+  const Settings& s = settings();
+  draw::clear(c);
+  draw::arrow_up(c, c.width() / 2, 16);  // the Generate button is on top of the case
+  draw::text_centered(c, "Press to", 150, draw::FONT_MED);
+  draw::text_centered(c, action_name(s.gen_action, s.gen_slot), 200, draw::FONT_MED);
+  draw::status(c, battery_low);
+}
+
+// Re-render what the panel shows after a cold boot, from the tag (T002 restore).
+void restore_panel(uint32_t tag) {
+  if ((tag >> 24) != TAG_MAGIC) return;
+  PanelKind kind = (PanelKind)((tag >> 20) & 0x0F);
+  bool battery_low = (tag >> 16) & 1;
+  uint16_t data = tag & 0xFFFF;
+  GFXcanvas1& c = display_shown_canvas();
+  switch (kind) {
+    case PanelKind::StandbyStatic:
+      render_standby_static(c, battery_low);
+      break;
+    case PanelKind::StandbyClock: {
+      int64_t now;
+      if (!rtc_ok || !rtc_read_unix(now)) return;
+      int64_t m = now / 60;
+      m -= (uint16_t)((uint16_t)m - data);  // most recent minute with these low 16 bits
+      clock_render_standby(c, m, battery_low);
+      break;
+    }
+    case PanelKind::White:
+      draw::clear(c);
+      break;
+    default:
+      return;
+  }
+  display_set_shown_valid(true);
+}
+
+// ---------- power-off / wake ----------
+
+// The standby frame is on the panel and panel_tag describes it.
+void sleep_now(bool minute_alarm) {
+  settings_save();  // no-op unless something changed
+  if (rtc_ok) {
+    rtc_scratch_write(panel_tag);
+    rtc_set_minute_alarm(minute_alarm);
+    rtc_clear_alarm_flags();  // SQW must be released or the latch stays on
+  }
+  power_release();  // returns only if still powered
+  phase = Phase::Standby;
+  standby_armed = false;
+  input_flush();
+}
+
+// Alarm wake: one minute update of the standby clock (D015: full at the hour).
+void minute_tick() {
+  int64_t now;
+  if (settings().standby != StandbyStyle::Clock || !rtc_ok || !rtc_read_unix(now) || !rtc_time_valid()) {
+    sleep_now(false);  // stray alarm or no time: static screen stays, alarm off
+    return;
+  }
+  int64_t m = now / 60;
+  bool battery_low = power_battery_low();
+  clock_render_standby(display_canvas(), m, battery_low);
+  display_present(m % 60 == 0 ? Refresh::Full : Refresh::NoFull);
+  panel_tag = make_tag(PanelKind::StandbyClock, battery_low, (uint16_t)m);
+  sleep_now(true);
+}
+
+void leave_current() {
+  if (screen == Screen::ModePage) {
+    Mode& md = mode(cur_mode);
+    md.leave();
+    if (md.full_refresh_on_leave()) pending_hint = Refresh::Full;
+  }
+  if (screen == Screen::Settings) settings_save();
+}
+
+void enter_standby() {
+  leave_current();
+  screen = Screen::Home;  // where the next button wake lands
+  home_sel = 0;
+  bool battery_low = power_battery_low();
+  bool clock = settings().standby == StandbyStyle::Clock;
+  int64_t now;
+  if (clock && rtc_ok && rtc_read_unix(now) && rtc_time_valid()) {
+    clock_render_standby(display_canvas(), now / 60, battery_low);
+    panel_tag = make_tag(PanelKind::StandbyClock, battery_low, (uint16_t)(now / 60));
+  } else {
+    clock = false;
+    render_standby_static(display_canvas(), battery_low);
+    panel_tag = make_tag(PanelKind::StandbyStatic, battery_low, 0);
+  }
+  display_present(pending_hint);
+  pending_hint = Refresh::Auto;
+  sleep_now(clock);
+}
+
+// D015 storage: all-white screen, no alarm, power off.
+void enter_storage() {
+  leave_current();
+  screen = Screen::Home;
+  home_sel = 0;
+  draw::clear(display_canvas());
+  display_present(Refresh::Full);
+  pending_hint = Refresh::Auto;
+  panel_tag = make_tag(PanelKind::White, false, 0);
+  sleep_now(false);
+}
+
+// ---------- navigation ----------
+
+void go(Screen s) {
+  leave_current();
+  screen = s;
+  dirty = true;
+}
+
+void open_mode(ModeId m) {
+  leave_current();
+  screen = Screen::ModePage;
+  cur_mode = m;
+  if (is_rng_mode(m)) rng_sel = (uint8_t)m;
+  mode(m).enter();
+  dirty = true;
+}
+
+// Configured Generate action, used from standby, Home and the non-mode screens (D006).
+void run_action() {
+  const Settings& s = settings();
+  if (s.gen_action == GenAction::LifeLoadSlot) life_request_slot(s.gen_slot);
+  open_mode(mode_for_action(s.gen_action));
+}
+
+void wake(WakeSource w) {
+  phase = Phase::Awake;
+  last_input_ms = millis();
+  if (rtc_ok) {
+    rtc_scratch_write(0);  // panel content unknown if power is lost while awake
+    rtc_clear_alarm_flags();
+  }
+  if (w == WakeSource::Generate) run_action();
+  else go(Screen::Home);
+  dirty = true;
+}
+
+void cycle_action(Settings& s) {  // Coin ... LifeNewSeed, then Life slot 0 to F, then Coin
+  if (s.gen_action == GenAction::LifeLoadSlot) {
+    if (s.gen_slot < 15) s.gen_slot++;
+    else { s.gen_action = GenAction::Coin; s.gen_slot = 0; }
+  } else {
+    s.gen_action = (GenAction)((uint8_t)s.gen_action + 1);
+    s.gen_slot = 0;
+  }
+}
+
+void step(uint8_t& sel, uint8_t count, Event e) {
+  if (e == Event::TurnCW && sel + 1 < count) sel++;
+  if (e == Event::TurnCCW && sel > 0) sel--;
+}
+
+void handle(Event e) {
+  if (e == Event::Hold) {  // D006: dial hold = Home, from anywhere
+    go(Screen::Home);
+    return;
+  }
+  switch (screen) {
+    case Screen::Home:
+      if (e == Event::TurnCW || e == Event::TurnCCW) { step(home_sel, HOME_GEAR + 1, e); dirty = true; }
+      else if (e == Event::Click) {
+        if (home_sel == 0) go(Screen::RngMenu);
+        else if (home_sel == 1) open_mode(ModeId::Clock);
+        else if (home_sel == 2) open_mode(ModeId::Life);
+        else { set_sel = 0; go(Screen::Settings); }
+      } else if (e == Event::Back) enter_standby();  // D006: Back on Home = standby
+      else if (e == Event::Generate) run_action();
+      break;
+    case Screen::RngMenu:
+      if (e == Event::TurnCW || e == Event::TurnCCW) { step(rng_sel, RNG_MODE_COUNT, e); dirty = true; }
+      else if (e == Event::Click) open_mode((ModeId)rng_sel);
+      else if (e == Event::Back) go(Screen::Home);
+      else if (e == Event::Generate) run_action();  // Q20
+      break;
+    case Screen::Settings: {
+      Settings& s = settings();
+      if (e == Event::TurnCW || e == Event::TurnCCW) { step(set_sel, SET_COUNT, e); dirty = true; }
+      else if (e == Event::Click) {
+        if (set_sel == SET_GENERATE) cycle_action(s);
+        else if (set_sel == SET_STANDBY)
+          s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
+        else if (set_sel == SET_STORAGE) { enter_storage(); return; }
+        dirty = true;  // Battery and About just redraw (fresh voltage)
+      } else if (e == Event::Back) go(Screen::Home);  // saves on leave
+      else if (e == Event::Generate) run_action();  // Q20
+      break;
+    }
+    case Screen::ModePage: {
+      Mode& md = mode(cur_mode);
+      if (md.on_event(e)) { dirty = true; break; }
+      if (e == Event::Back) go(is_rng_mode(cur_mode) ? Screen::RngMenu : Screen::Home);
+      else if (e == Event::Click || e == Event::Generate) { md.generate(); dirty = true; }
+      break;
+    }
+  }
+}
+
+void render(GFXcanvas1& c) {
+  draw::clear(c);
+  switch (screen) {
+    case Screen::Home:
+      draw::title(c, "RNG box");
+      draw::menu(c, HOME_ITEMS, 3, home_sel < HOME_GEAR ? home_sel : -1, 70);
+      draw::gear(c, home_sel == HOME_GEAR);
+      break;
+    case Screen::RngMenu: {
+      const char* items[RNG_MODE_COUNT];
+      for (uint8_t i = 0; i < RNG_MODE_COUNT; i++) items[i] = mode((ModeId)i).title();
+      draw::title(c, "RNG");
+      draw::menu(c, items, RNG_MODE_COUNT, rng_sel, 52);
+      break;
+    }
+    case Screen::Settings: {
+      const Settings& s = settings();
+      static char lines[SET_COUNT][44];
+      snprintf(lines[SET_GENERATE], 44, "Generate: %s", action_name(s.gen_action, s.gen_slot));
+      snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
+      snprintf(lines[SET_BATTERY], 44, "Battery: %.2f V", power_vsys_volts());  // T011: %
+      snprintf(lines[SET_STORAGE], 44, "Storage: white + off");
+      snprintf(lines[SET_ABOUT], 44, "About: v%s", cfg::FW_VERSION);
+      const char* items[SET_COUNT];
+      for (uint8_t i = 0; i < SET_COUNT; i++) items[i] = lines[i];
+      draw::title(c, "Settings");
+      draw::menu(c, items, SET_COUNT, set_sel, 60);
+      break;
+    }
+    case Screen::ModePage:
+      mode(cur_mode).render(c);
+      break;
+  }
+  draw::status(c, power_battery_low());
+}
+
+void standby_poll() {
+  uint8_t b = input_raw_buttons();
+  if (!standby_armed) {  // e.g. Back on Home acts on press and may still be held
+    standby_armed = b == 0;
+    b = 0;
+  }
+  if (b) {
+    input_suppress_held();
+    wake(input_wake_from(b));
+    return;
+  }
+  uint32_t now = millis();
+  if (rtc_ok && now - last_alarm_poll_ms >= 250) {
+    last_alarm_poll_ms = now;
+    if (rtc_alarm2_fired()) minute_tick();
+  }
+  delay(5);
+}
+}  // namespace
+
+void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
+  rtc_ok = rtc_ok_;
+  restore_panel(tag);
+  if (w == WakeSource::Alarm) {
+    minute_tick();
+    return;  // still powered: standby phase continues in ui_loop
+  }
+  wake(w);
+}
+
+void ui_loop() {
+  if (phase == Phase::Standby) {
+    standby_poll();
+    return;
+  }
+  uint32_t now = millis();
+  Event e = input_poll(now);
+  if (e != Event::None) {
+    last_input_ms = now;
+    handle(e);
+    if (phase == Phase::Standby) return;
+  }
+  if (screen == Screen::ModePage && mode(cur_mode).tick(now)) dirty = true;
+  if (dirty) {
+    dirty = false;
+    render(display_canvas());
+    Refresh h = pending_hint;
+    if (screen == Screen::ModePage) {
+      Refresh mh = mode(cur_mode).refresh_hint();
+      if (h == Refresh::Auto) h = mh;
+    }
+    pending_hint = Refresh::Auto;
+    display_present(h);
+  }
+  uint32_t timeout = screen == Screen::ModePage ? mode(cur_mode).idle_timeout_ms() : cfg::IDLE_STANDBY_MS;
+  if (millis() - last_input_ms >= timeout) enter_standby();
+}

@@ -1,0 +1,96 @@
+#include "settings.h"
+#include <EEPROM.h>
+
+namespace {
+constexpr uint32_t MAGIC = 0x52424F58;  // "RBOX"
+constexpr size_t SECTOR = 4096;
+
+struct Blob {
+  uint32_t magic;
+  uint16_t version;
+  uint16_t size;
+  Settings s;
+  uint32_t crc;
+};
+static_assert(sizeof(Blob) <= SECTOR, "settings must fit one flash sector");
+
+Settings live;
+
+uint32_t crc32(const uint8_t* p, size_t n) {  // CRC-32 (IEEE 802.3), bitwise
+  uint32_t c = 0xFFFFFFFF;
+  while (n--) {
+    c ^= *p++;
+    for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320 & (0 - (c & 1)));
+  }
+  return ~c;
+}
+
+void fill(Blob& b, const Settings& s) {
+  memset(&b, 0, sizeof b);  // padding bytes must be deterministic for the CRC
+  b.magic = MAGIC;
+  b.version = SETTINGS_VERSION;
+  b.size = sizeof(Settings);
+  memcpy(&b.s, &s, sizeof s);
+  b.crc = crc32((const uint8_t*)&b, offsetof(Blob, crc));
+}
+
+// Clamp anything out of range (a corrupt-but-valid-CRC value, or a future migration bug)
+// back to defaults, field by field.
+void sanitize(Settings& s) {
+  Settings d;
+  settings_defaults(d);
+  if (s.gen_action >= GenAction::COUNT) s.gen_action = d.gen_action;
+  if (s.gen_slot > 15) s.gen_slot = d.gen_slot;
+  if (s.standby >= StandbyStyle::COUNT) s.standby = d.standby;
+  if (s.one_in_n < 1 || s.one_in_n > 999999999) s.one_in_n = d.one_in_n;
+  if (s.utc_offset_min < -12 * 60 || s.utc_offset_min > 14 * 60) s.utc_offset_min = d.utc_offset_min;
+  uint8_t px = s.life_cell_px;
+  if (!(px == 1 || px == 2 || px == 4 || px == 8 || px == 16)) s.life_cell_px = d.life_cell_px;
+  if (s.life_timeout_idx >= sizeof LIFE_TIMEOUT_MIN / sizeof LIFE_TIMEOUT_MIN[0])
+    s.life_timeout_idx = d.life_timeout_idx;
+}
+}  // namespace
+
+Settings& settings() { return live; }
+
+void settings_defaults(Settings& s) {
+  memset(&s, 0, sizeof s);
+  s.gen_action = GenAction::Coin;      // placeholder until Alec picks one
+  s.gen_slot = 0;
+  s.standby = StandbyStyle::Static;    // lowest drain; Alec may prefer Clock
+  s.card_flip_anim = 1;
+  s.one_in_n = 100;                    // D006
+  s.utc_offset_min = 0;                // Q21
+  s.us_dst = 0;                        // Q21
+  s.clock_24h = 0;                     // Q21
+  s.clock_display = 0;
+  s.life_cell_px = 4;                  // D016
+  s.life_timeout_idx = 3;              // 8 min, D017
+  s.life_regen_on_loop = 1;
+  s.life_always_count = 0;
+  s.life_end_stats = 0;
+  s.unlocked_mask = 0;                 // T018, Q15
+}
+
+void settings_load() {
+  EEPROM.begin(SECTOR);
+  Blob b;
+  memcpy(&b, EEPROM.getConstDataPtr(), sizeof b);
+  bool ok = b.magic == MAGIC && b.version == SETTINGS_VERSION && b.size == sizeof(Settings) &&
+            b.crc == crc32((const uint8_t*)&b, offsetof(Blob, crc));
+  // Future versions: migrate older layouts here instead of falling back to defaults.
+  if (ok) {
+    live = b.s;
+    sanitize(live);
+  } else {
+    settings_defaults(live);
+  }
+}
+
+bool settings_save() {
+  Blob b;
+  fill(b, live);
+  if (memcmp(EEPROM.getConstDataPtr(), &b, sizeof b) == 0) return true;  // unchanged
+  EEPROM.put(0, b);
+  return EEPROM.commit();
+}

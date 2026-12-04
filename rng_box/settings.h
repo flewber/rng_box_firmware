@@ -1,0 +1,47 @@
+// Persistent settings in one 4 KB flash sector (the arduino-pico EEPROM sector at the end
+// of flash). Written only when the bytes change (ui-spec 7.4, AGENTS.md), never on a
+// minute wake. Layout: magic, version, size, payload, CRC-32 over everything before it.
+// A blank sector, unknown version or bad CRC loads the defaults.
+// Note: Life save slots (D019, up to 15 KB each) do not fit here; T009 needs its own
+// flash area.
+#pragma once
+#include <Arduino.h>
+
+enum class GenAction : uint8_t {  // Generate button action (ui-spec section 5)
+  Coin, BinaryCoin, Die, TwoDice, Card, OneInN, LifeNewSeed, LifeLoadSlot, COUNT
+};
+enum class StandbyStyle : uint8_t { Static, Clock, COUNT };  // D006
+
+// Bump SETTINGS_VERSION whenever this struct changes, and add a migration in
+// settings.cpp so a firmware update keeps the user's settings.
+constexpr uint16_t SETTINGS_VERSION = 1;
+
+struct Settings {
+  // General (D006)
+  GenAction gen_action;
+  uint8_t gen_slot;           // 0..15, for GenAction::LifeLoadSlot
+  StandbyStyle standby;
+  uint8_t card_flip_anim;     // T008
+  uint32_t one_in_n;          // 1..999,999,999, default 100 (T008)
+  // Clock (D007, T010)
+  int16_t utc_offset_min;     // Q21: recipient's default not known yet
+  uint8_t us_dst;
+  uint8_t clock_24h;
+  uint8_t clock_display;      // T010: normal, Y2038, one big + other small
+  // Life (D016, D017, T009)
+  uint8_t life_cell_px;       // 1, 2, 4, 8, 16; default 4
+  uint8_t life_timeout_idx;   // index into LIFE_TIMEOUT_MIN; default 8 min
+  uint8_t life_regen_on_loop;
+  uint8_t life_always_count;
+  uint8_t life_end_stats;
+  // Unlocks (T018)
+  uint8_t unlocked_mask;
+  uint8_t reserved[16];       // room to grow without a version bump (must stay zero)
+};
+
+constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017
+
+Settings& settings();        // live copy; edit it, then call settings_save()
+void settings_load();
+bool settings_save();        // writes flash only if the stored bytes differ
+void settings_defaults(Settings& s);

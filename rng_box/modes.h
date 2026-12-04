@@ -1,0 +1,54 @@
+// Mode interface. Each mode is one page reached from Home (Clock, Life) or the RNG menu
+// (the six RNG modes). The UI (ui.cpp) owns navigation, standby and refresh; a mode owns
+// its page content, its own sub-pages (gear overlays, editors, mode settings) and any
+// background work. Mode bodies are stubs until T008 (RNG), T009 (Life), T010 (Clock).
+#pragma once
+#include <Adafruit_GFX.h>
+#include "config.h"
+#include "display.h"
+#include "input.h"
+#include "settings.h"
+
+enum class ModeId : uint8_t { Coin, BinaryCoin, Die, TwoDice, Card, OneInN, Clock, Life, COUNT };
+constexpr uint8_t RNG_MODE_COUNT = 6;  // ModeId 0..5 are the RNG menu entries, in order
+inline bool is_rng_mode(ModeId m) { return (uint8_t)m < RNG_MODE_COUNT; }
+
+class Mode {
+ public:
+  virtual const char* title() const = 0;
+  // Page opened. Produces the first content (RNG: a fresh result, Life: a new run).
+  virtual void enter() {}
+  // Page closed (navigation or standby): stop background work, save what must persist.
+  virtual void leave() {}
+  // Dial click on the page or the Generate button: act on this page (D006).
+  virtual void generate() = 0;
+  // Every input event while the page is open, before the UI's defaults. Return true if
+  // consumed (turns, gear overlay, sub-pages, Back inside a sub-page). Unconsumed: Back
+  // returns to the parent screen, Click and Generate call generate(), Hold goes Home.
+  virtual bool on_event(Event e) { (void)e; return false; }
+  // Called every loop while the page is open. Return true to request a redraw.
+  virtual bool tick(uint32_t now_ms) { (void)now_ms; return false; }
+  virtual void render(GFXcanvas1& c) = 0;
+  // Refresh hint for the redraw about to happen, asked once per redraw (D015). Life:
+  // Full when a new seed starts, NoFull for animation frames.
+  virtual Refresh refresh_hint() { return Refresh::Auto; }
+  // Idle time before auto-standby (D006: 10 min; Life has its own setting, D017).
+  virtual uint32_t idle_timeout_ms() const { return cfg::IDLE_STANDBY_MS; }
+  // D015: leaving Life ends with a full refresh.
+  virtual bool full_refresh_on_leave() const { return false; }
+};
+
+Mode& mode(ModeId id);
+ModeId mode_for_action(GenAction a);
+const char* action_name(GenAction a, uint8_t slot);  // "flip a coin", ...
+
+// Mode-specific hooks the UI needs outside the mode page.
+Mode& rng_mode(ModeId id);   // mode_rng.cpp
+Mode& clock_mode();          // mode_clock.cpp
+Mode& life_mode();           // mode_life.cpp
+// Standby clock face for one minute (D006 option b). Must be a pure function of the
+// minute, the settings and battery_low: it is re-rendered after a cold boot to restore
+// the old-frame RAM for the next partial refresh (T002).
+void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low);
+// Generate action "Life: load slot X": the next Life enter() loads this slot.
+void life_request_slot(uint8_t slot);
