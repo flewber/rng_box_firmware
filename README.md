@@ -24,7 +24,7 @@ Toolchain versions are pinned per sketch in `sketch.yaml` (arduino-pico 6.4.0, G
 | `rtc_check/` | T003: DS3231 scan, set UTC over serial, per-minute Alarm 2 with BBSQW, flag and SQW monitor |
 | `border_test/` | T016: cycles border waveform settings (0x3C) over partial refreshes to find one without a grey border |
 | `life_demo/` | Bench demo: continuous Game of Life (100x75, TRNG seed, reseeds on death or repeat). Not the T009 mode |
-| `tools/` | deploy script, udev rule |
+| `tools/` | deploy script, udev rule, bitmap converter |
+| `splash_demo/` | Startup splash with Alec's emblem and credit line (D016); bitmap made by `tools/bitmap_to_header.py` from `assets/` |
 
 Copyright (c) 2026 Alec Steinkraus.
-| `splash_demo/` | Startup splash with Alec's emblem and credit line (D016); bitmap made by `tools/bitmap_to_header.py` from `assets/` |
