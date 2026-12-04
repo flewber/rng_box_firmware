@@ -44,15 +44,11 @@ void setup() {
   pinMode(PIN_CS, OUTPUT); digitalWrite(PIN_CS, HIGH);
   pinMode(PIN_DC, OUTPUT); digitalWrite(PIN_DC, HIGH);
   pinMode(PIN_RST, OUTPUT); digitalWrite(PIN_RST, HIGH);
-  pinMode(PIN_BENCH_VCC, OUTPUT);
-  gpio_set_drive_strength(PIN_BENCH_VCC, GPIO_DRIVE_STRENGTH_12MA);
-
-  Serial.println("1. display VCC off:");
-  digitalWrite(PIN_BENCH_VCC, LOW); delay(500); busyFloat();
-
-  Serial.println("2. display VCC on (GP16 high):");
-  digitalWrite(PIN_BENCH_VCC, HIGH); delay(300); busyFloat();
-  Serial.printf("  GP16 reads back %d\n", digitalRead(PIN_BENCH_VCC));
+  pinMode(PIN_BENCH_VCC, INPUT);  // display VCC is on pin 36 now; leave GP16 high-Z
+  delay(300);
+  Serial.println("1-2. display powered from pin 36:");
+  busyFloat();
+  Serial.printf("  GP16 (high-Z) reads %d (1 = something still ties it to VCC)\n", digitalRead(PIN_BENCH_VCC));
 
   Serial.println("3. hardware reset pulse:");
   pinMode(PIN_BUSY, INPUT);
@@ -67,7 +63,9 @@ void setup() {
 
   Serial.println("5. GxEPD2 full refresh with driver diagnostics:");
   SPI.setSCK(PIN_SCK); SPI.setTX(PIN_MOSI);
+  display.epd2.selectSPI(SPI, SPISettings(4000000, MSBFIRST, SPI_MODE0));  // 4 MHz: long jumpers
   display.init(115200, true, 10, false);
+  display.epd2.selectFastFullUpdate(true);  // 0xD7; normal full (0xF7) hangs BUSY on this panel, see display_raw
   uint32_t t = millis();
   display.setFullWindow();
   display.firstPage();
@@ -76,6 +74,20 @@ void setup() {
     display.fillRect(0, 0, 200, 300, GxEPD_BLACK);  // left half black
   } while (display.nextPage());
   Serial.printf("  full refresh took %lu ms (driver expects ~1200)\n", millis() - t);
+
+  Serial.println("6. after the refresh: is the controller still powered and alive?");
+  busyFloat();
+  digitalWrite(PIN_RST, LOW); delay(10); digitalWrite(PIN_RST, HIGH);
+  watchBusy("after RST", 200);
+
+  Serial.println("7. partial refresh of a small box (lower power than full):");
+  display.init(115200, false, 10, false);
+  t = millis();
+  display.setPartialWindow(200, 100, 160, 100);
+  display.firstPage();
+  do { display.fillScreen(GxEPD_BLACK); } while (display.nextPage());
+  Serial.printf("  partial refresh took %lu ms (driver expects ~400)\n", millis() - t);
+  busyFloat();
   display.hibernate();
   Serial.println("=== done ===");
 }

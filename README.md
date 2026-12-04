@@ -18,6 +18,8 @@ Toolchain versions are pinned per sketch in `sketch.yaml` (arduino-pico 6.4.0, G
 | Folder | Purpose |
 |---|---|
 | `hello_display/` | First light: full refresh, then 10 partial refreshes of TRNG numbers with timing over serial |
+| `display_diag/` | Bench tool: BUSY and reset probes, then GxEPD2 full and partial refresh with driver diagnostics |
+| `display_raw/` | Bench tool: raw SSD1683 commands, times BUSY for each update mode (found the 0xF7 hang) |
 | `tools/` | deploy script, udev rule |
 
 Copyright (c) 2026 Alec Steinkraus.
