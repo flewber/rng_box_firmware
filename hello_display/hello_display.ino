@@ -10,6 +10,11 @@
 constexpr int PIN_CS = 17, PIN_DC = 20, PIN_RST = 21, PIN_BUSY = 22;
 constexpr int PIN_SCK = 18, PIN_MOSI = 19;
 
+// TEMPORARY BENCH HACK (2026-12-03): display VCC on GP16 (pin 21) because pin 36
+// is not reachable without soldering. A GPIO is not a power rail; remove this
+// once VCC moves to 3V3(OUT), pin 36.
+constexpr int PIN_BENCH_VCC = 16;
+
 GxEPD2_BW<GxEPD2_420_GDEY042T81, GxEPD2_420_GDEY042T81::HEIGHT>
   display(GxEPD2_420_GDEY042T81(PIN_CS, PIN_DC, PIN_RST, PIN_BUSY));
 
@@ -26,6 +31,11 @@ void drawNumber(uint32_t v) {
 void setup() {
   Serial.begin(115200);
   for (uint32_t t0 = millis(); !Serial && millis() - t0 < 4000;) delay(10);
+
+  pinMode(PIN_BENCH_VCC, OUTPUT);
+  gpio_set_drive_strength(PIN_BENCH_VCC, GPIO_DRIVE_STRENGTH_12MA);
+  digitalWrite(PIN_BENCH_VCC, HIGH);
+  delay(200);  // let the module's capacitors charge before talking to it
 
   SPI.setSCK(PIN_SCK);
   SPI.setTX(PIN_MOSI);
