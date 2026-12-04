@@ -21,6 +21,7 @@ Toolchain versions are pinned per sketch in `sketch.yaml` (arduino-pico 6.4.0, G
 | `display_diag/` | Bench tool: BUSY and reset probes, then GxEPD2 full and partial refresh with driver diagnostics |
 | `display_raw/` | Bench tool: raw SSD1683 commands, times BUSY for each update mode (found the 0xF7 hang) |
 | `cold_partial/` | T002: partial refresh after the controller lost its RAM (60 wiped cycles, controls, then real USB power cuts) |
+| `rtc_check/` | T003: DS3231 scan, set UTC over serial, per-minute Alarm 2 with BBSQW, flag and SQW monitor |
 | `tools/` | deploy script, udev rule |
 
 Copyright (c) 2026 Alec Steinkraus.
