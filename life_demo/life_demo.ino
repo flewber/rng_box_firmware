@@ -1,14 +1,15 @@
 // RNG box bench demo: Conway's Game of Life, running continuously on USB power.
 // Not the real mode (that is T009, which adds seeds, settings and the power latch).
 // Grid per T009: 100 x 75 cells of 4 px, wrapping at the edges, seeded from the TRNG.
-// One partial refresh per generation, a full refresh every 100 generations to clear
-// ghosting, and a new seed when the pattern dies or repeats (ring of 30 hashes).
+// One partial refresh per generation. Full refresh only when a new seed starts (Alec
+// prefers no flashing during an animation; see the planning repo's
+// context/epaper-refresh.md for the manufacturer guidance). A new seed when the pattern dies or repeats (ring of 30 hashes).
 #include <SPI.h>
 #include <GxEPD2_BW.h>
 
 constexpr int PIN_CS = 17, PIN_DC = 20, PIN_RST = 21, PIN_BUSY = 22;
 constexpr int PIN_SCK = 18, PIN_MOSI = 19;
-constexpr int GW = 100, GH = 75, CELL = 4, FULL_EVERY = 100, RING = 30;
+constexpr int GW = 100, GH = 75, CELL = 4, RING = 30;
 
 GxEPD2_BW<GxEPD2_420_GDEY042T81, GxEPD2_420_GDEY042T81::HEIGHT>
   display(GxEPD2_420_GDEY042T81(PIN_CS, PIN_DC, PIN_RST, PIN_BUSY));
@@ -68,7 +69,7 @@ void loop() {
   for (int i = 0; i < RING; i++) repeat |= h && hashes[i] == h;
   hashes[gen % RING] = h;
   uint32_t t = millis();
-  draw(gen % FULL_EVERY == 0);
+  draw(false);
   Serial.printf("seed %lu gen %lu: %lu ms\n", (unsigned long)seedNo, (unsigned long)gen, millis() - t);
   if (h == 0 || repeat) {
     Serial.printf("seed %lu %s at gen %lu, reseeding\n", (unsigned long)seedNo, h ? "repeats" : "died", (unsigned long)gen);
