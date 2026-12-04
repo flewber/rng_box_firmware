@@ -7,12 +7,6 @@ seeded from the RP2350 hardware TRNG, a clock with a Y2038 countdown, and Conway
 There is no Wi-Fi or Bluetooth hardware on the device.
 
 ## Build
-- Arduino IDE with the arduino-pico core (Earle Philhower), board "Raspberry Pi Pico 2".
-- Libraries: GxEPD2 (Jean-Marc Zingg), Adafruit GFX.
-
-## Contents
-| Folder | Purpose |
-|---|---|
-| `display_bringup/` | Bench test: full refresh, then 10 partial refreshes with timing over serial |
+Being reworked (2026-12-03). See the planning repo.
 
 Copyright (c) 2026 Alec Steinkraus.
