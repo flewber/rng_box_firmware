@@ -27,3 +27,4 @@ Toolchain versions are pinned per sketch in `sketch.yaml` (arduino-pico 6.4.0, G
 | `tools/` | deploy script, udev rule |
 
 Copyright (c) 2026 Alec Steinkraus.
+| `splash_demo/` | Startup splash with Alec's emblem and credit line (D016); bitmap made by `tools/bitmap_to_header.py` from `assets/` |
