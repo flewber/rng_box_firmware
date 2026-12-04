@@ -38,7 +38,7 @@ constexpr int ENC_STEPS_PER_DETENT = 4;       // KY-040 is usually 4; T006 confi
 constexpr bool STAY_ON_WITH_USB = true;
 
 // Refresh policy (D015). Menus and RNG results: partial refresh, with a full refresh
-// after this many partials in a row. 0 = never (provisional, Q19).
+// after this many partials in a row. 0 = never (provisional, Q20).
 constexpr uint32_t UI_PARTIALS_BEFORE_FULL = 0;
 
 }  // namespace cfg

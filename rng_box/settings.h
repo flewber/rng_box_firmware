@@ -24,7 +24,7 @@ struct Settings {
   uint8_t card_flip_anim;     // T008
   uint32_t one_in_n;          // 1..999,999,999, default 100 (T008)
   // Clock (D007, T010)
-  int16_t utc_offset_min;     // Q21: recipient's default not known yet
+  int16_t utc_offset_min;     // Q22: recipient's default not known yet
   uint8_t us_dst;
   uint8_t clock_24h;
   uint8_t clock_display;      // T010: normal, Y2038, one big + other small

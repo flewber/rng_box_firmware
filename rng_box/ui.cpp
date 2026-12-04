@@ -220,7 +220,7 @@ void handle(Event e) {
       if (e == Event::TurnCW || e == Event::TurnCCW) { step(rng_sel, RNG_MODE_COUNT, e); dirty = true; }
       else if (e == Event::Click) open_mode((ModeId)rng_sel);
       else if (e == Event::Back) go(Screen::Home);
-      else if (e == Event::Generate) run_action();  // Q20
+      else if (e == Event::Generate) run_action();  // Q21
       break;
     case Screen::Settings: {
       Settings& s = settings();
@@ -232,7 +232,7 @@ void handle(Event e) {
         else if (set_sel == SET_STORAGE) { enter_storage(); return; }
         dirty = true;  // Battery and About just redraw (fresh voltage)
       } else if (e == Event::Back) go(Screen::Home);  // saves on leave
-      else if (e == Event::Generate) run_action();  // Q20
+      else if (e == Event::Generate) run_action();  // Q21
       break;
     }
     case Screen::ModePage: {

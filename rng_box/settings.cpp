@@ -60,9 +60,9 @@ void settings_defaults(Settings& s) {
   s.standby = StandbyStyle::Static;    // lowest drain; Alec may prefer Clock
   s.card_flip_anim = 1;
   s.one_in_n = 100;                    // D006
-  s.utc_offset_min = 0;                // Q21
-  s.us_dst = 0;                        // Q21
-  s.clock_24h = 0;                     // Q21
+  s.utc_offset_min = 0;                // Q22
+  s.us_dst = 0;                        // Q22
+  s.clock_24h = 0;                     // Q22
   s.clock_display = 0;
   s.life_cell_px = 4;                  // D016
   s.life_timeout_idx = 3;              // 8 min, D017
