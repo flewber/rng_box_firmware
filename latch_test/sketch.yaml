@@ -1,0 +1,8 @@
+# Pinned toolchain so anyone can rebuild the exact same firmware.
+profiles:
+  pico2:
+    fqbn: rp2040:rp2040:rpipico2
+    platforms:
+      - platform: rp2040:rp2040 (6.4.0)
+        platform_index_url: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+default_profile: pico2
