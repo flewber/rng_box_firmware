@@ -3,6 +3,8 @@
 Mode& mode(ModeId id) {
   if (id == ModeId::Clock) return clock_mode();
   if (id == ModeId::Life) return life_mode();
+  if (id == ModeId::Battery) return battery_mode();
+  if (id == ModeId::Demo) return demo_mode();
   return rng_mode(id);
 }
 

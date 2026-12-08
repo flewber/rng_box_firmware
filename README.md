@@ -27,7 +27,7 @@ Toolchain versions are pinned per sketch in `sketch.yaml` (arduino-pico 6.4.0, G
 | `life_demo/` | Bench demo: continuous Game of Life (100x75, TRNG seed, reseeds on death or repeat). Not the T009 mode |
 | `trng/` | Direct RP2350 TRNG driver with health checks (D018, T020). Used as a local library: add `- dir: ../trng` to a sketch's `sketch.yaml` |
 | `trng_bench/` | T020 bench tool: TRNG throughput, raw capture over serial, error and fault path tests |
-| `tools/` | deploy script, udev rule, bitmap converter, `trng_check.py` (bias and runs check on a TRNG capture) |
+| `tools/` | deploy script, udev rule, bitmap converter, `trng_check.py` (bias and runs check on a TRNG capture), `screenshot.py` (panel frame to PNG over serial), `battery_log.py` (fetch and plot the battery test log, T026), `life_reveal/` (host searches behind the Life demos, T025) |
 | `pin_scan/` | Carrier bring-up: GPIO shorts to GND, 3V3 or each other, RTC on I2C1 (no bench_clear: it drives the display pins) |
 | `input_check/` | Carrier bring-up: raw encoder and button states, quadrature step count |
 | `power_check/` | Carrier bring-up: VBUS, VSYS and GP28 once a second, logged in RAM (`d` dumps it after a USB unplug) |

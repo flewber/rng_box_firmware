@@ -10,6 +10,7 @@
 #include "display.h"
 #include "fault.h"
 #include "input.h"
+#include "modes.h"
 #include "power.h"
 #include "rtc.h"
 #include "settings.h"
@@ -39,3 +40,7 @@ void setup() {
 }
 
 void loop() { ui_loop(); }
+
+// Core 1 idles except as the extra load of the battery test's discharge steps (T026).
+void setup1() {}
+void loop1() { battery_burn_loop1(); }

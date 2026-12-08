@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Life Name Reveals</title>
+<meta name="claude:search" content="A player for Game of Life animations explored for a small e-paper gadget: random-looking boards that turn into a name a few generations later, still-life lettering, and gliders crashing into text as a startup animation. Pick a sequence on the right and watch it play on a mock e-paper panel at the real refresh speed, or step through it generation by generation. Like a cellular automaton lab notebook.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday: a bench notebook of experiments, calm and exact
+   IDEA the RNG box itself: every candidate plays on its 400 x 300 e-paper panel inside the dark wedge case
+   PICTURE the panel, large, running the selected sequence at the real 0.5 s per generation
+   COLOUR paper grey panel #e4e1d8 with ink #15161a, case charcoal #23252a, one signal orange #ff5a1f marking the frame where the name appears
+   TYPE Space Grotesk 700 for titles and figures + Inter for text
+   LAYOUT laptop: panel left (about 60%), sequence list right, notes in two columns below; phone: title, panel, controls, list, notes */
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ec,#121316);--ink:light-dark(#15161a,#ecebe6);--mute:light-dark(#5b5d63,#a3a4a8);--case:#23252a;--paper:#e4e1d8;--pink:#15161a;--acc:#ff5a1f;--line:light-dark(#d8d5cc,#2b2d33);--card:light-dark(#fff,#1b1c20)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,4.4vw,48px);text-wrap:balance}
+h2{font-size:24px;margin-bottom:12px}
+h3{font-size:18px;margin:0 0 4px}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lede{max-width:70ch;color:var(--mute);margin:12px 0 0}
+.top{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px;margin-top:28px;align-items:start}
+.case{background:var(--case);border-radius:18px;padding:clamp(14px,2.4vw,26px);box-shadow:inset 0 2px 0 #3a3d44,inset 0 -3px 0 #16171a}
+.panel{position:relative;aspect-ratio:4/3;background:var(--paper);border-radius:4px;overflow:hidden;box-shadow:inset 0 0 0 1px #0004}
+.panel canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.flag{position:absolute;right:10px;top:10px;background:var(--acc);color:#fff;font:600 13px Inter,sans-serif;padding:3px 9px;border-radius:99px;opacity:0;transition:opacity .2s}
+.flag.on{opacity:1}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px;color:#d9d8d3}
+.bar button{font:600 15px Inter,sans-serif;min-height:44px;min-width:44px;padding:0 16px;border-radius:10px;border:1px solid #4a4d55;background:#2f3238;color:#f1f0ec;cursor:pointer}
+.bar button:hover{background:#3a3d44}
+.bar button:focus-visible,.seq:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.bar button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.gen{font:700 22px "Space Grotesk",sans-serif;color:#fff;margin-left:auto;white-space:nowrap}
+.gen small{font:400 13px Inter,sans-serif;color:#a9aaae;margin-left:6px}
+input[type=range]{flex:1 1 160px;accent-color:var(--acc);height:44px}
+.now{margin-top:18px}
+.now p{margin:6px 0 0;max-width:70ch}
+.facts{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:10px;font-size:14px;color:var(--mute)}
+.facts b{color:var(--ink);font-weight:600}
+.list{display:grid;gap:18px}
+.grp h3{font-size:15px;color:var(--mute);font-family:Inter,sans-serif;font-weight:600;margin-bottom:8px}
+.seq{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;align-items:center;width:100%;text-align:left;padding:8px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;cursor:pointer;margin-bottom:8px}
+.seq:hover{border-color:var(--mute)}
+.seq[aria-current=true]{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.seq canvas{width:64px;height:48px;border-radius:3px;background:var(--paper);image-rendering:pixelated}
+.seq b{display:block;font-size:15px;line-height:1.25}
+.seq span{font-size:13px;color:var(--mute)}
+.notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px 40px;border-top:1px solid var(--line)}
+.notes p,.notes li{max-width:68ch}
+.notes ul{padding-left:20px;margin:8px 0}
+.empty{color:var(--mute)}
+@media(max-width:860px){.top{grid-template-columns:minmax(0,1fr)}.notes{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){.flag{transition:none}}
+</style>
+</head>
+<body>
+<header class="band wrap">
+<h1>Noise that turns into “Kevin” after a few Life steps</h1>
+<p class="lede">A SAT solver runs Conway’s Life backwards: it finds a random-looking board whose future, a few generations on, is exactly the name. Below are those reveals, still-life lettering that holds forever, and gliders crashing into text as a startup animation. Each plays at the box’s real speed of about 0.5 s per generation.</p>
+<div class="top">
+<section aria-label="Player">
+<div class="case"><div class="panel"><canvas id="cv" width="400" height="300" aria-label="E-paper panel"></canvas><div class="flag" id="flag">name appears</div></div>
+<div class="bar">
+<button id="play" aria-pressed="true">Pause</button>
+<button id="back" aria-label="Previous generation">◀</button>
+<button id="fwd" aria-label="Next generation">▶</button>
+<button id="fast" aria-pressed="false">4× speed</button>
+<input id="scrub" type="range" min="0" max="0" value="0" aria-label="Generation">
+<span class="gen" id="gen">0<small>/ 0</small></span>
+</div></div>
+<div class="now"><h2 id="t"></h2><div class="facts" id="facts"></div><p id="note"></p></div>
+</section>
+<nav class="list" id="list" aria-label="Sequences"></nav>
+</div>
+</header>
+<section class="band wrap notes">
+<div>
+<h2>How the reveals are made</h2>
+<p>Each generation of the board is a set of yes/no variables. The Life rule between consecutive generations is written as clauses, with a small counter per cell for its eight neighbours. The last generation is pinned to the word on an empty board. To make generation 0 look like noise, a random share of its cells is pinned to random values; the solver fills in the rest. Every result here was checked by running real Life forward from generation 0.</p>
+<p>Going further back gets much harder, because each step back multiplies the possible boards. On the 50 × 37 board, 1 or 2 steps solve in seconds, 3 in about ten minutes. 4 steps ran for 45 minutes on six cores without an answer.</p>
+<h2>Still-life lettering</h2>
+<p>Plain pixel text is not stable: it starts breaking up at generation 1, so gliders could never hit an intact word. A MaxSAT solver finds the still life closest to the text, dropping a few letter cells and adding a few, so it holds forever under Life. That makes it both a target for the reveal (the name then stays by itself) and a wall for gliders to hit.</p>
+</div>
+<div>
+<h2>Startup animation</h2>
+<p>Plain text left to Life runs a long time: the four-line “Random Number Generator Box” takes 2,198 generations to settle, about 18 minutes on this panel. A startup animation has to finish in roughly 20 to 40 generations. Gliders hitting still-life text from the corners settle in about 40 to 60 generations in the best random placements found so far. None yet cleared the board completely.</p>
+<h2>Other ideas</h2>
+<ul>
+<li>Tie the reveal to the unlock story: the final unlock code plays the name reveal once, then the startup screen.</li>
+<li>Reverse the direction: the name dissolves into noise, then the noise becomes the first Life run.</li>
+<li>A hidden save slot that holds a reveal board, so loading it plays the name like any other run.</li>
+<li>Design the glider crash with the solver too: fix the text and gliders, let it add a few spark cells, and require an empty board at generation 30.</li>
+</ul>
+<p class="empty">One caveat for an auditable random box: a reveal board is precomputed and only looks random. The firmware should say so in a comment next to the data, and it never feeds anything the RNG modes produce.</p>
+</div>
+</section>
+<script>
+{
+const SEQS = /*DATA*/[];
+const cv = document.getElementById('cv'), cx = cv.getContext('2d');
+const $ = id => document.getElementById(id);
+let cur = null, frame = 0, playing = true, fast = false, timer = null, hold = 0;
+const decode = (s, w, h) => {
+  const bpr = Math.ceil(w / 8), out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const b = parseInt(s.substr((y * bpr + (x >> 3)) * 2, 2), 16);
+    out[y * w + x] = (b >> (7 - (x & 7))) & 1;
+  }
+  return out;
+};
+const draw = (ctx, s, f, W, H) => {
+  const g = decode(s.frames[f], s.w, s.h), px = Math.min(W / s.w, H / s.h);
+  const ox = Math.floor((W - s.w * px) / 2), oy = Math.floor((H - s.h * px) / 2);
+  ctx.fillStyle = '#e4e1d8'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#15161a';
+  for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++)
+    if (g[y * s.w + x]) ctx.fillRect(ox + x * px, oy + y * px, Math.ceil(px), Math.ceil(px));
+};
+const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const show = () => {
+  draw(cx, cur, frame, 400, 300);
+  $('gen').innerHTML = frame + '<small>/ ' + (cur.frames.length - 1) + '</small>';
+  $('scrub').value = frame;
+  $('flag').classList.toggle('on', cur.group === 'Name reveal' && frame === cur.mark);
+};
+const tick = () => {
+  if (!cur || !playing) return;
+  const last = cur.frames.length - 1;
+  if (frame < last) { frame++; hold = 0; }
+  else if (++hold > 6) { frame = 0; hold = 0; }
+  show();
+};
+const restart = () => { clearInterval(timer); timer = setInterval(tick, fast ? 125 : 500); };
+const pick = id => {
+  cur = SEQS.find(s => s.id === id) || SEQS[0];
+  if (!cur) return;
+  frame = 0; hold = 0;
+  $('scrub').max = cur.frames.length - 1;
+  $('t').textContent = cur.title;
+  $('note').textContent = cur.note;
+  $('facts').innerHTML = Object.entries(cur.stats).map(([k, v]) => esc(k.replace(/_/g, ' ')) + ' <b>' + esc(v) + '</b>').join('<span aria-hidden="true"></span>');
+  document.querySelectorAll('.seq').forEach(b => b.setAttribute('aria-current', b.dataset.id === cur.id));
+  show();
+};
+const groups = [...new Set(SEQS.map(s => s.group))];
+$('list').innerHTML = SEQS.length ? groups.map(g => '<div class="grp"><h3>' + esc(g) + '</h3>' +
+  SEQS.filter(s => s.group === g).map(s => '<button class="seq" data-id="' + esc(s.id) + '"><canvas width="128" height="96"></canvas><div><b>' + esc(s.title) + '</b><span>' + esc(s.frames.length - 1) + ' generations, ' + esc(s.px) + ' px cells</span></div></button>').join('') + '</div>').join('')
+  : '<p class="empty">No sequences.</p>';
+document.querySelectorAll('.seq').forEach(b => {
+  const s = SEQS.find(q => q.id === b.dataset.id);
+  draw(b.querySelector('canvas').getContext('2d'), s, s.group === 'Name reveal' ? s.mark : 0, 128, 96);
+  b.addEventListener('click', () => pick(s.id));
+});
+$('play').addEventListener('click', e => { playing = !playing; e.target.textContent = playing ? 'Pause' : 'Play'; e.target.setAttribute('aria-pressed', playing); });
+$('fast').addEventListener('click', e => { fast = !fast; e.target.setAttribute('aria-pressed', fast); restart(); });
+$('back').addEventListener('click', () => { if (cur && frame > 0) { frame--; show(); } });
+$('fwd').addEventListener('click', () => { if (cur && frame < cur.frames.length - 1) { frame++; show(); } });
+$('scrub').addEventListener('input', e => { frame = +e.target.value; show(); });
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowRight') $('fwd').click();
+  if (e.key === 'ArrowLeft') $('back').click();
+  if (e.key === ' ') { e.preventDefault(); $('play').click(); }
+});
+if (matchMedia('(prefers-reduced-motion: reduce)').matches) { playing = false; $('play').textContent = 'Play'; $('play').setAttribute('aria-pressed', false); }
+pick(SEQS[0] && SEQS[0].id);
+restart();
+}
+</script>
+</body>
+</html>

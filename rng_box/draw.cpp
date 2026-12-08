@@ -39,8 +39,12 @@ void title(GFXcanvas1& c, const char* s) {
 
 void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top) {
   const int16_t row = 34;
-  for (uint8_t i = 0; i < n; i++) {
-    int16_t y = top + i * row;
+  // Scrolls when the list does not fit: the selected row stays on screen.
+  const uint8_t fit = (uint8_t)((c.height() - top) / row);
+  uint8_t first = 0;
+  if (n > fit && sel >= fit) first = (uint8_t)(sel - fit + 1);
+  for (uint8_t i = first; i < n && i < first + fit; i++) {
+    int16_t y = top + (i - first) * row;
     text_at(c, items[i], 24, y + 24, FONT_SMALL);
     if (i == sel) {
       c.drawRect(14, y, c.width() - 28 - 60, row - 4, BLACK);

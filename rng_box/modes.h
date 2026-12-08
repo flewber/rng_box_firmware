@@ -9,7 +9,7 @@
 #include "input.h"
 #include "settings.h"
 
-enum class ModeId : uint8_t { Coin, BinaryCoin, Die, TwoDice, Card, OneInN, Clock, Life, COUNT };
+enum class ModeId : uint8_t { Coin, BinaryCoin, Die, TwoDice, Card, OneInN, Clock, Life, Battery, Demo, COUNT };
 constexpr uint8_t RNG_MODE_COUNT = 6;  // ModeId 0..5 are the RNG menu entries, in order
 inline bool is_rng_mode(ModeId m) { return (uint8_t)m < RNG_MODE_COUNT; }
 
@@ -46,6 +46,13 @@ const char* action_name(GenAction a, uint8_t slot);  // "flip a coin", ...
 Mode& rng_mode(ModeId id);   // mode_rng.cpp
 Mode& clock_mode();          // mode_clock.cpp
 Mode& life_mode();           // mode_life.cpp
+Mode& battery_mode();        // mode_battery.cpp (T026, from Settings)
+Mode& demo_mode();           // mode_demo.cpp (T025, from Settings)
+inline bool is_settings_mode(ModeId m) { return m == ModeId::Battery || m == ModeId::Demo; }
+// Battery test (T026): a test is running (it resumes at boot); "B" serial dump of its log.
+bool battery_test_active();
+void battery_dump(Print& out);
+void battery_burn_loop1();  // core 1 load while the test discharges
 // Standby clock face for one minute (D006 option b). Must be a pure function of the
 // minute, the settings and battery_low: it is re-rendered after a cold boot to restore
 // the old-frame RAM for the next partial refresh (T002).

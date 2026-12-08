@@ -25,7 +25,7 @@ uint32_t make_tag(PanelKind k, bool battery_low, uint16_t data) {
 
 const char* const HOME_ITEMS[] = {"RNG", "Clock", "Game of Life"};
 constexpr uint8_t HOME_GEAR = 3;  // cursor index of the gear
-enum SettingsItem : uint8_t { SET_GENERATE, SET_STANDBY, SET_CARD_FLIP, SET_BATTERY, SET_STORAGE, SET_ABOUT, SET_COUNT };
+enum SettingsItem : uint8_t { SET_GENERATE, SET_STANDBY, SET_CARD_FLIP, SET_BATTERY, SET_DEMOS, SET_STORAGE, SET_ABOUT, SET_COUNT };
 
 Screen screen = Screen::Home;
 Phase phase = Phase::Awake;
@@ -230,8 +230,10 @@ void handle(Event e) {
         else if (set_sel == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
         else if (set_sel == SET_CARD_FLIP) s.card_flip_anim = !s.card_flip_anim;
+        else if (set_sel == SET_BATTERY) { open_mode(ModeId::Battery); return; }  // T026
+        else if (set_sel == SET_DEMOS) { open_mode(ModeId::Demo); return; }      // T025
         else if (set_sel == SET_STORAGE) { enter_storage(); return; }
-        dirty = true;  // Battery and About just redraw (fresh voltage)
+        dirty = true;  // About just redraws
       } else if (e == Event::Back) go(Screen::Home);  // saves on leave
       else if (e == Event::Generate) run_action();  // Q21
       break;
@@ -239,7 +241,8 @@ void handle(Event e) {
     case Screen::ModePage: {
       Mode& md = mode(cur_mode);
       if (md.on_event(e)) { dirty = true; break; }
-      if (e == Event::Back) go(is_rng_mode(cur_mode) ? Screen::RngMenu : Screen::Home);
+      if (e == Event::Back)
+        go(is_rng_mode(cur_mode) ? Screen::RngMenu : is_settings_mode(cur_mode) ? Screen::Settings : Screen::Home);
       else if (e == Event::Click || e == Event::Generate) { md.generate(); dirty = true; }
       break;
     }
@@ -267,7 +270,8 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_GENERATE], 44, "Generate: %s", action_name(s.gen_action, s.gen_slot));
       snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
       snprintf(lines[SET_CARD_FLIP], 44, "Card flip: %s", s.card_flip_anim ? "on" : "off");
-      snprintf(lines[SET_BATTERY], 44, "Battery: %.2f V", power_vsys_volts());  // T011: %
+      snprintf(lines[SET_BATTERY], 44, "Battery test: %.2f V", power_vsys_volts());  // T011: %
+      snprintf(lines[SET_DEMOS], 44, "Life demos");
       snprintf(lines[SET_STORAGE], 44, "Storage: white + off");
       snprintf(lines[SET_ABOUT], 44, "About: v%s", cfg::FW_VERSION);
       const char* items[SET_COUNT];
@@ -306,6 +310,16 @@ void standby_poll() {
 void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
   rtc_ok = rtc_ok_;
   restore_panel(tag);
+  // A battery test (T026) was running when the board last stopped (often a brownout): go
+  // straight back to it. Checked before the alarm: without the latch the board stays
+  // powered, so the minute alarm flag can be set at any boot.
+  if (battery_test_active()) {
+    Serial.println("[ui] battery test running: resuming");
+    if (rtc_ok) rtc_set_minute_alarm(false);
+    wake(WakeSource::PowerOn);
+    open_mode(ModeId::Battery);
+    return;
+  }
   if (w == WakeSource::Alarm) {
     minute_tick();
     return;  // still powered: standby phase continues in ui_loop
@@ -318,6 +332,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //               rotated 180 degrees like the canvas), "END"; tools/screenshot.py makes a PNG
 //   r l k h b g inject dial right (CW), left (CCW), click, hold, Back, Generate (in standby:
 //               wake)
+//   B           dump the battery test log as CSV (T026, tools/battery_log.py)
 static Event serial_debug() {
   while (Serial.available()) {
     char ch = Serial.read();
@@ -328,6 +343,7 @@ static Event serial_debug() {
       case 'h': return Event::Hold;
       case 'b': return Event::Back;
       case 'g': return Event::Generate;
+      case 'B': battery_dump(Serial); break;
       case 's': {
         const uint8_t* buf = display_shown_canvas().getBuffer();
         const int row = 400 / 8;
