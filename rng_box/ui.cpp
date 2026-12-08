@@ -321,6 +321,12 @@ void ui_loop() {
   if (e != Event::None) {
     last_input_ms = now;
     handle(e);
+    // Debug trace over USB serial (nothing is sent anywhere else).
+    static const char* const EV[] = {"none", "cw", "ccw", "click", "hold", "back", "generate"};
+    static const char* const SC[] = {"home", "rng menu", "mode page", "settings"};
+    Serial.printf("[ui] %s -> %s%s%s\n", EV[(int)e], phase == Phase::Standby ? "standby" : SC[(int)screen],
+                  screen == Screen::ModePage && phase != Phase::Standby ? ": " : "",
+                  screen == Screen::ModePage && phase != Phase::Standby ? mode(cur_mode).title() : "");
     if (phase == Phase::Standby) return;
   }
   if (screen == Screen::ModePage && mode(cur_mode).tick(now)) dirty = true;

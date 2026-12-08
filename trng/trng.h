@@ -21,10 +21,13 @@
 // SAMPLE_CNT1 is the number of clock cycles between two ROSC samples. The
 // datasheet suggests chain length 0 or 1 with a sample count of 20 to 25 for
 // about 2 ms per 192-bit block; larger counts are slower and fail the health
-// tests less often. These defaults are the datasheet's suggestion, to be
-// confirmed by the T020 bench run.
+// tests less often. Bench (T020, 2026-12-08, carrier Pico 2 at 150 MHz): at 25, about 30% of
+// blocks fail (mostly autocorrelation) and 3 in a row trip the fault handler; 175 to 300 pass
+// the health tests but the bytes fail a chi-square check (z = 35.6 on 1 MB at 200); 1000 passes
+// narrowly; 4000 passes cleanly (about 8.5 kbit/s, near the datasheet's "approximately
+// 7.5 kb/s"). Provisional pending Alec's choice (planning Q26).
 constexpr uint8_t TRNG_DEFAULT_CHAIN = 0;
-constexpr uint32_t TRNG_DEFAULT_SAMPLE_CNT = 25;
+constexpr uint32_t TRNG_DEFAULT_SAMPLE_CNT = 4000;
 
 // Consecutive failed blocks before the fault handler runs (D018).
 constexpr uint8_t TRNG_MAX_FAILS = 3;
