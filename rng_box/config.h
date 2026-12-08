@@ -1,5 +1,5 @@
 // RNG box firmware: pins, timings and build-wide constants.
-// Pins follow the planning repo's context/integration-plan.md section 2. Do not change a
+// Pins follow the planning repo's decisions D024 and D025 (carrier). Do not change a
 // pin here without a decision there.
 #pragma once
 #include <Arduino.h>
@@ -8,21 +8,31 @@ namespace cfg {
 
 constexpr const char* FW_VERSION = "0.1.0-skeleton";
 
-// Display (SPI0), Waveshare 4.2in V2, SSD1683 (D004).
+// Pin map. Default = the soldered carrier perfboard (planning repo D024, plus D025: HOLD = GP26).
+// Build with -DRNG_BENCH (or #define it above this include) for the old breadboard bench pins.
+#ifndef RNG_BENCH
+// Display (SPI0: SCK GP2, TX GP3), Waveshare 4.2in V2, SSD1683 (D004).
+constexpr int PIN_EPD_SCK = 2, PIN_EPD_MOSI = 3, PIN_EPD_CS = 1;
+constexpr int PIN_EPD_DC = 4, PIN_EPD_RST = 5, PIN_EPD_BUSY = 0;
+// DS3231 on I2C1 (SDA GP14, SCL GP15). SQW goes to the latch GATE only, never to a Pico pin.
+constexpr int PIN_RTC_SDA = 14, PIN_RTC_SCL = 15;
+// Inputs, active low, internal pull-ups. ENC_A = KY-040 CLK, ENC_B = KY-040 DT.
+constexpr int PIN_ENC_A = 21, PIN_ENC_B = 20, PIN_ENC_SW = 19;
+constexpr int PIN_GENERATE = 22, PIN_BACK = 13;
+// Power latch (D003, D014, D025): HOLD high keeps the 3.3 V rail on. Latch not fitted yet (2026-12-08).
+constexpr int PIN_HOLD = 26;
+#else
+// Old breadboard bench pins (before D024).
 constexpr int PIN_EPD_SCK = 18, PIN_EPD_MOSI = 19, PIN_EPD_CS = 17;
 constexpr int PIN_EPD_DC = 20, PIN_EPD_RST = 21, PIN_EPD_BUSY = 22;
+constexpr int PIN_RTC_SDA = 6, PIN_RTC_SCL = 7;
+constexpr int PIN_ENC_A = 10, PIN_ENC_B = 11, PIN_ENC_SW = 12;
+constexpr int PIN_GENERATE = 13, PIN_BACK = 14;
+constexpr int PIN_HOLD = 15;
+#endif
 constexpr int SCREEN_W = 400, SCREEN_H = 300;
 constexpr uint8_t SCREEN_ROTATION = 2;  // panel sits upside down in the wedge (T002)
 
-// DS3231 on I2C1. SQW goes to the latch GATE only, never to a Pico pin.
-constexpr int PIN_RTC_SDA = 6, PIN_RTC_SCL = 7;
-
-// Inputs, all active low with internal pull-ups (no external pull-up on a wake line).
-constexpr int PIN_ENC_A = 10, PIN_ENC_B = 11, PIN_ENC_SW = 12;
-constexpr int PIN_GENERATE = 13, PIN_BACK = 14;
-
-// Power latch (D003, D014): HOLD high keeps the 3.3 V rail on.
-constexpr int PIN_HOLD = 15;
 constexpr int PIN_VBUS_SENSE = 24;  // Pico 2: high while USB power is present
 constexpr int PIN_VSYS_ADC = 29;    // Pico 2: VSYS / 3
 
