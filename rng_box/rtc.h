@@ -6,6 +6,7 @@
 bool rtc_begin();                       // false if the DS3231 does not answer
 bool rtc_read_unix(int64_t& unix_utc);  // seconds since 1970-01-01 UTC
 bool rtc_time_valid();                  // false if OSF is set (oscillator stopped, time lost)
+bool rtc_set_unix(int64_t unix_utc);    // sets the time (24 h mode, century bit) and clears OSF
 bool rtc_alarm2_fired();                // A2F: this wake is a minute tick
 void rtc_clear_alarm_flags();           // clears A1F and A2F (releases SQW)
 // Alarm 2 every minute at :00 with BBSQW=1 and INTCN=1 (as proven in rtc_check), and

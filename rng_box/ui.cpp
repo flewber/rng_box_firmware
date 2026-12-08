@@ -346,6 +346,7 @@ static Event serial_debug() {
 
 void ui_loop() {
   if (phase == Phase::Standby) {
+    (void)serial_debug();  // screenshots work in standby; injected inputs are ignored there
     standby_poll();
     return;
   }

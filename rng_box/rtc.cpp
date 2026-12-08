@@ -57,6 +57,29 @@ bool rtc_read_unix(int64_t& t) {
   return true;
 }
 
+bool rtc_set_unix(int64_t t) {
+  int64_t days = t / 86400, secs = t % 86400;
+  // civil_from_days (H. Hinnant), as in timeutil.cpp
+  int64_t z = days + 719468;
+  const int64_t era = (z >= 0 ? z : z - 146096) / 146097;
+  const unsigned doe = (unsigned)(z - era * 146097);
+  const unsigned yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  const unsigned doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  const unsigned mp = (5 * doy + 2) / 153;
+  int d = (int)(doy - (153 * mp + 2) / 5 + 1), m = (int)(mp < 10 ? mp + 3 : mp - 9);
+  int y = (int)(yoe + era * 400 + (m <= 2));
+  if (y < 2000 || y > 2199) return false;
+  auto tobcd = [](int v) { return (uint8_t)(((v / 10) << 4) | (v % 10)); };
+  uint8_t r[7] = {tobcd((int)(secs % 60)), tobcd((int)(secs / 60 % 60)), tobcd((int)(secs / 3600)),
+                  (uint8_t)((days % 7 + 11) % 7 + 1), tobcd(d), tobcd(m), tobcd(y % 100)};
+  if (y >= 2100) r[5] |= 0x80;  // century bit
+  if (!wr(REG_TIME, r, 7)) return false;
+  uint8_t s;
+  if (!rd(REG_STAT, &s, 1)) return false;
+  s &= ~STAT_OSF;
+  return wr(REG_STAT, &s, 1);
+}
+
 bool rtc_time_valid() {
   uint8_t s;
   return rd(REG_STAT, &s, 1) && !(s & STAT_OSF);

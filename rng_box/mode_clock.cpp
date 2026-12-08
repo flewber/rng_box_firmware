@@ -1,54 +1,325 @@
-// Clock: STUB for T010. Shows UTC HH:MM and Unix seconds. T010 adds the time zone, US DST,
-// 12/24 h, the Y2038 countdown, the gear on dial turn, Set time, and the real standby face.
-#include <time.h>
+// Clock (T010, D007, D015). Full-screen face, updated once a minute. Display modes:
+// time, Y2038, time big + Y2038 small, Y2038 big + time small. Turning the dial shows the
+// gear (hides 8 s after the last input, as in Life, D016); clicking it opens the clock
+// settings: display, time zone (UTC offset), US daylight saving, 12/24 h, Set time.
+// Generate on the clock page steps to the next display mode (provisional; D006 says
+// Generate acts on the page, and there is nothing random here).
+// The RTC keeps UTC (D007). Y2038: signed 32-bit Unix time ends at 0x7FFFFFFF
+// (2038-01-19 03:14:07 UTC) and then wraps to 1901-12-13 20:45:52 UTC.
+#include <stdio.h>
 #include "draw.h"
 #include "modes.h"
 #include "rtc.h"
+#include "timeutil.h"
 
 namespace {
-void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok, bool standby) {
-  char buf[32];
+constexpr int64_t Y2038 = 0x7FFFFFFFLL;
+constexpr uint32_t GEAR_HIDE_MS = 8000;
+const char* const DISPLAY_NAMES[4] = {"time", "Y2038", "time + Y2038", "Y2038 + time"};
+constexpr int16_t UTC_OFFSET_MIN = -12 * 60, UTC_OFFSET_MAX = 14 * 60;
+
+void fmt_offset(char* out, size_t n, int off_min) {
+  int a = off_min < 0 ? -off_min : off_min;
+  if (a % 60) snprintf(out, n, "UTC%c%d:%02d", off_min < 0 ? '-' : '+', a / 60, a % 60);
+  else if (a) snprintf(out, n, "UTC%c%d", off_min < 0 ? '-' : '+', a / 60);
+  else snprintf(out, n, "UTC");
+}
+
+// "3:47" + "PM" (12 h) or "15:47" (24 h)
+void fmt_time(char* out, size_t n, const char** ampm, const Civil& l) {
+  if (settings().clock_24h) {
+    snprintf(out, n, "%02d:%02d", l.hour, l.minute);
+    *ampm = "";
+  } else {
+    int h = l.hour % 12;
+    snprintf(out, n, "%d:%02d", h ? h : 12, l.minute);
+    *ampm = l.hour < 12 ? "AM" : "PM";
+  }
+}
+
+void big_time(GFXcanvas1& c, const Civil& l, int16_t y, int16_t h) {
+  char t[8];
+  const char* ampm;
+  fmt_time(t, sizeof t, &ampm, l);
+  int16_t w = draw::seg_width(t, h), extra = *ampm ? 54 : 0;
+  int16_t x = (c.width() - w - extra) / 2;
+  draw::seg_text(c, t, x, y, h);
+  if (*ampm) draw::text_at(c, ampm, x + w + 10, y + h, draw::FONT_MED);
+}
+
+void date_line(char* out, size_t n, const Civil& l, int64_t utc) {
+  char tz[16];
+  fmt_offset(tz, sizeof tz, settings().utc_offset_min + (local_dst_now(utc) ? 60 : 0));
+  snprintf(out, n, "%s %d %s %d  %s", WEEKDAY_SHORT[l.weekday], l.day, MONTH_SHORT[l.month - 1], l.year, tz);
+}
+
+// "4,147 d 3 h 12 m to go" or, after the wrap, what 32-bit time reads.
+void y2038_line(char* out, size_t n, int64_t utc) {
+  if (utc <= Y2038) {
+    int64_t r = (Y2038 - utc) / 60;  // whole minutes left
+    char d[16];
+    draw::with_commas(d, sizeof d, (uint32_t)(r / 1440));
+    snprintf(out, n, "%s d %d h %d m to go", d, (int)(r / 60 % 24), (int)(r % 60));
+  } else {
+    Civil w = civil_from_unix((int32_t)(uint32_t)utc);
+    snprintf(out, n, "32-bit time says %d-%02d-%02d", w.year, w.month, w.day);
+  }
+}
+
+void hex_big(GFXcanvas1& c, int64_t utc, int16_t y, int16_t h) {
+  char hex[12];
+  snprintf(hex, sizeof hex, "%08lX", (unsigned long)(uint32_t)utc);
+  int16_t w = draw::seg_width(hex, h), px = 34;
+  int16_t x = (c.width() - w - px) / 2;
+  draw::text_at(c, "0x", x, y + h, draw::FONT_MED);
+  draw::seg_text(c, hex, x + px, y, h);
+}
+
+// The face for one minute. Pure function of the minute and the settings, so the standby
+// face can be re-rendered after a cold boot (T002 partial refresh).
+void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
+  char buf[48];
   if (!time_ok) {
-    draw::text_centered(c, "Time not set", 150, draw::FONT_MED);
+    draw::text_centered(c, "Time not set", 130, draw::FONT_MED);
+    draw::text_centered(c, "turn the dial, click the gear,", 180, draw::FONT_SMALL);
+    draw::text_centered(c, "then Set time", 208, draw::FONT_SMALL);
     return;
   }
-  time_t t = (time_t)(unix_minute * 60);
-  struct tm tm;
-  gmtime_r(&t, &tm);
-  snprintf(buf, sizeof buf, "%02d:%02d", tm.tm_hour, tm.tm_min);
-  draw::text_centered(c, buf, 160, draw::FONT_BIG, 2);
-  snprintf(buf, sizeof buf, "%04d-%02d-%02d UTC", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-  draw::text_centered(c, buf, 210, draw::FONT_SMALL);
-  if (standby) draw::text_centered(c, "standby", 280, draw::FONT_SMALL);
+  const int64_t utc = unix_minute * 60;
+  const Civil l = civil_from_unix(local_from_utc(utc));
+  switch (settings().clock_display % 4) {
+    case 0:  // time
+      big_time(c, l, 50, 120);
+      date_line(buf, sizeof buf, l, utc);
+      draw::text_centered(c, buf, 232, draw::FONT_SMALL);
+      break;
+    case 1: {  // Y2038
+      draw::text_centered(c, "Y2038", 34, draw::FONT_MED);
+      hex_big(c, utc, 60, 70);
+      y2038_line(buf, sizeof buf, utc);
+      draw::text_centered(c, buf, 184, draw::FONT_SMALL);
+      char dec[20];
+      draw::with_commas(dec, sizeof dec, (uint32_t)utc);
+      snprintf(buf, sizeof buf, "%s of 2,147,483,647 s", dec);
+      draw::text_centered(c, buf, 214, draw::FONT_SMALL);
+      break;
+    }
+    case 2: {  // time big, Y2038 small
+      big_time(c, l, 30, 100);
+      date_line(buf, sizeof buf, l, utc);
+      draw::text_centered(c, buf, 172, draw::FONT_SMALL);
+      snprintf(buf, sizeof buf, "0x%08lX", (unsigned long)(uint32_t)utc);
+      draw::text_centered(c, buf, 214, draw::FONT_MED);
+      y2038_line(buf, sizeof buf, utc);
+      draw::text_centered(c, buf, 244, draw::FONT_SMALL);
+      break;
+    }
+    default: {  // Y2038 big, time small
+      hex_big(c, utc, 36, 70);
+      y2038_line(buf, sizeof buf, utc);
+      draw::text_centered(c, buf, 150, draw::FONT_SMALL);
+      char t[8];
+      const char* ampm;
+      fmt_time(t, sizeof t, &ampm, l);
+      snprintf(buf, sizeof buf, "%s%s%s", t, *ampm ? " " : "", ampm);
+      draw::text_centered(c, buf, 200, draw::FONT_MED);
+      date_line(buf, sizeof buf, l, utc);
+      draw::text_centered(c, buf, 232, draw::FONT_SMALL);
+      break;
+    }
+  }
 }
+
+// Set time, in local time: year, month, day, hour, minute, then Save.
+class TimeEditor {
+ public:
+  void begin(int64_t local) {
+    Civil l = civil_from_unix(local);
+    v_[0] = l.year < 2025 ? 2026 : l.year; v_[1] = l.month; v_[2] = l.day; v_[3] = l.hour; v_[4] = l.minute;
+    cur_ = 0;
+  }
+  // 0 editing, 1 saved, -1 cancelled
+  int on_event(Event e) {
+    if (e == Event::TurnCW || e == Event::TurnCCW) {
+      if (cur_ < 5) {
+        int d = e == Event::TurnCW ? 1 : -1;
+        static const int LO[5] = {2025, 1, 1, 0, 0}, HI[5] = {2099, 12, 31, 23, 59};
+        int hi = cur_ == 2 ? days_in_month(v_[0], v_[1]) : HI[cur_];
+        int span = hi - LO[cur_] + 1;
+        v_[cur_] = LO[cur_] + ((v_[cur_] - LO[cur_] + d) % span + span) % span;
+      }
+    } else if (e == Event::Click) {
+      if (cur_ < 5) cur_++;
+      else return 1;
+    } else if (e == Event::Back) {
+      if (cur_ == 0) return -1;
+      cur_--;
+    }
+    int dim = days_in_month(v_[0], v_[1]);
+    if (v_[2] > dim) v_[2] = dim;
+    return 0;
+  }
+  int64_t local() const { return unix_from_civil(v_[0], v_[1], v_[2], v_[3], v_[4], 0); }
+  void render(GFXcanvas1& c) const {
+    draw::title(c, "Set time");
+    static const char* const LABEL[5] = {"year", "month", "day", "hour", "min"};
+    static const int16_t W[5] = {78, 50, 50, 50, 50};
+    int16_t x = 26;
+    char s[8];
+    for (int i = 0; i < 5; i++) {
+      snprintf(s, sizeof s, i == 0 ? "%04d" : "%02d", v_[i]);
+      draw::button(c, s, x, 80, W[i], 46, cur_ == i);
+      draw::text_at(c, LABEL[i], x + 2, 150, draw::FONT_SMALL);
+      x += W[i] + (i == 2 ? 30 : 12);
+    }
+    draw::button(c, "Save", 145, 172, 110, 40, cur_ == 5);
+    draw::text_centered(c, "local time, seconds set to 0", 250, draw::FONT_SMALL);
+    draw::text_centered(c, "turn: change   click: next", 285, draw::FONT_SMALL);
+  }
+
+ private:
+  int v_[5] = {2026, 1, 1, 0, 0};
+  int cur_ = 0;
+};
+
+enum ClockItem : uint8_t { CI_DISPLAY, CI_ZONE, CI_DST, CI_24H, CI_SET, CI_COUNT };
 
 class ClockMode : public Mode {
  public:
   const char* title() const override { return "Clock"; }
-  void enter() override { last_minute_ = -1; }
-  void generate() override {}  // T010: what Generate does on the clock page
+  void enter() override {
+    last_minute_ = -1;
+    page_ = Page::Face;
+    gear_shown_ = false;
+    read_time();
+  }
+  void leave() override { settings_save(); }  // display mode changed by Generate
+  void generate() override {
+    if (page_ != Page::Face) return;
+    Settings& s = settings();
+    s.clock_display = (s.clock_display + 1) % 4;
+  }
+  bool on_event(Event e) override {
+    last_input_ = millis();
+    switch (page_) {
+      case Page::Face:
+        if (e == Event::TurnCW || e == Event::TurnCCW) { gear_shown_ = true; return true; }
+        if (e == Event::Click && gear_shown_) { page_ = Page::Settings; sel_ = 0; editing_zone_ = false; return true; }
+        return false;  // Click without gear and Generate: next display mode; Back: Home
+      case Page::Settings: return settings_event(e);
+      case Page::SetTime: {
+        int r = editor_.on_event(e);
+        if (r == 1) {
+          rtc_set_unix(utc_from_local(editor_.local()));
+          read_time();
+        }
+        if (r != 0) page_ = Page::Settings;
+        return true;
+      }
+    }
+    return false;
+  }
   bool tick(uint32_t now_ms) override {
-    if (now_ms - last_poll_ < 1000 && last_minute_ >= 0) return false;
-    last_poll_ = now_ms;
-    int64_t t;
-    bool ok = rtc_read_unix(t) && rtc_time_valid();
-    int64_t m = ok ? t / 60 : -2;
-    if (m == last_minute_) return false;
-    hour_changed_ = last_minute_ >= 0 && m >= 0 && m / 60 != last_minute_ / 60;
-    last_minute_ = m;
-    return true;
+    bool redraw = false;
+    if (page_ == Page::Face && gear_shown_ && now_ms - last_input_ >= GEAR_HIDE_MS) {
+      gear_shown_ = false;
+      redraw = true;
+    }
+    if (now_ms - last_poll_ >= 1000 || last_minute_ == -1) {
+      last_poll_ = now_ms;
+      int64_t prev = last_minute_;
+      read_time();
+      if (last_minute_ != prev) {
+        hour_changed_ = prev >= 0 && last_minute_ >= 0 && last_minute_ / 60 != prev / 60;
+        redraw |= page_ == Page::Face;
+      }
+    }
+    return redraw;
   }
   void render(GFXcanvas1& c) override {
-    draw::title(c, title());
-    face(c, last_minute_, last_minute_ >= 0, false);
+    switch (page_) {
+      case Page::Face:
+        face(c, last_minute_, last_minute_ >= 0);
+        if (gear_shown_) draw::gear(c, true);
+        break;
+      case Page::Settings: render_settings(c); break;
+      case Page::SetTime: editor_.render(c); break;
+    }
   }
-  // D015: one full refresh per hour, partial otherwise.
-  Refresh refresh_hint() override { return hour_changed_ ? Refresh::Full : Refresh::Auto; }
+  // D015: one full refresh per hour on the face, partial otherwise.
+  Refresh refresh_hint() override {
+    Refresh r = hour_changed_ && page_ == Page::Face ? Refresh::Full : Refresh::Auto;
+    hour_changed_ = false;
+    return r;
+  }
 
  private:
+  enum class Page : uint8_t { Face, Settings, SetTime };
+
+  void read_time() {
+    int64_t t;
+    last_minute_ = rtc_read_unix(t) && rtc_time_valid() ? t / 60 : -2;
+  }
+  bool settings_event(Event e) {
+    Settings& s = settings();
+    bool turn = e == Event::TurnCW || e == Event::TurnCCW;
+    int d = e == Event::TurnCW ? 1 : -1;
+    if (editing_zone_) {  // turn changes the offset in 30 min steps; click or Back confirms
+      if (turn) {
+        int v = s.utc_offset_min + d * 30;
+        if (v >= UTC_OFFSET_MIN && v <= UTC_OFFSET_MAX) s.utc_offset_min = v;
+      } else if (e == Event::Click || e == Event::Back) editing_zone_ = false;
+      return true;
+    }
+    if (turn) {
+      int v = sel_ + d;
+      if (v >= 0 && v < CI_COUNT) sel_ = v;
+    } else if (e == Event::Click) {
+      switch (sel_) {
+        case CI_DISPLAY: s.clock_display = (s.clock_display + 1) % 4; break;
+        case CI_ZONE: editing_zone_ = true; break;
+        case CI_DST: s.us_dst = !s.us_dst; break;
+        case CI_24H: s.clock_24h = !s.clock_24h; break;
+        case CI_SET: {
+          int64_t t;
+          if (!rtc_read_unix(t) || !rtc_time_valid()) t = unix_from_civil(2026, 12, 25, 8, 0, 0);
+          editor_.begin(local_from_utc(t));
+          page_ = Page::SetTime;
+          break;
+        }
+      }
+    } else if (e == Event::Back) {
+      settings_save();
+      page_ = Page::Face;
+      gear_shown_ = false;
+      last_minute_ = -1;  // redraw the face with the new settings
+      read_time();
+    }
+    return true;  // Generate does nothing here
+  }
+  void render_settings(GFXcanvas1& c) {
+    const Settings& s = settings();
+    static char lines[CI_COUNT][40];
+    char z[16];
+    fmt_offset(z, sizeof z, s.utc_offset_min);
+    snprintf(lines[CI_DISPLAY], 40, "Display: %s", DISPLAY_NAMES[s.clock_display % 4]);
+    snprintf(lines[CI_ZONE], 40, editing_zone_ ? "Time zone: < %s >" : "Time zone: %s", z);
+    snprintf(lines[CI_DST], 40, "US daylight saving: %s", s.us_dst ? "on" : "off");
+    snprintf(lines[CI_24H], 40, "Clock: %s", s.clock_24h ? "24 h" : "12 h");
+    snprintf(lines[CI_SET], 40, "Set time");
+    const char* items[CI_COUNT];
+    for (uint8_t i = 0; i < CI_COUNT; i++) items[i] = lines[i];
+    draw::title(c, "Clock settings");
+    draw::menu(c, items, CI_COUNT, sel_, 60);
+    if (editing_zone_) draw::text_centered(c, "turn to change, click when done", 270, draw::FONT_SMALL);
+  }
+
   int64_t last_minute_ = -1;
-  uint32_t last_poll_ = 0;
-  bool hour_changed_ = false;
+  uint32_t last_poll_ = 0, last_input_ = 0;
+  bool hour_changed_ = false, gear_shown_ = false, editing_zone_ = false;
+  Page page_ = Page::Face;
+  uint8_t sel_ = 0;
+  TimeEditor editor_;
 };
 
 ClockMode instance;
@@ -58,6 +329,6 @@ Mode& clock_mode() { return instance; }
 
 void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low) {
   draw::clear(c);
-  face(c, unix_minute, true, true);
+  face(c, unix_minute, true);
   draw::status(c, battery_low);
 }

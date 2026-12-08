@@ -160,6 +160,67 @@ void suit(GFXcanvas1& c, int16_t cx, int16_t cy, int16_t s, uint8_t st) {
   }
 }
 
+// Segment bits: a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle.
+static uint8_t seg_bits(char ch) {
+  static const uint8_t DIG[16] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07,
+                                  0x7F, 0x6F, 0x77, 0x7C, 0x39, 0x5E, 0x79, 0x71};
+  if (ch >= '0' && ch <= '9') return DIG[ch - '0'];
+  if (ch >= 'A' && ch <= 'F') return DIG[10 + ch - 'A'];
+  if (ch >= 'a' && ch <= 'f') return DIG[10 + ch - 'a'];
+  if (ch == '-') return 0x40;
+  return 0;
+}
+
+static void seg_h(GFXcanvas1& c, float x1, float x2, float y, float t) {  // pointed ends
+  float h = t / 2;
+  quad(c, x1 + h, y - h, x2 - h, y - h, x2 - h, y + h, x1 + h, y + h, BLACK);
+  c.fillTriangle(lroundf(x1), lroundf(y), lroundf(x1 + h), lroundf(y - h), lroundf(x1 + h), lroundf(y + h), BLACK);
+  c.fillTriangle(lroundf(x2), lroundf(y), lroundf(x2 - h), lroundf(y - h), lroundf(x2 - h), lroundf(y + h), BLACK);
+}
+
+static void seg_v(GFXcanvas1& c, float x, float y1, float y2, float t) {
+  float h = t / 2;
+  quad(c, x - h, y1 + h, x + h, y1 + h, x + h, y2 - h, x - h, y2 - h, BLACK);
+  c.fillTriangle(lroundf(x), lroundf(y1), lroundf(x - h), lroundf(y1 + h), lroundf(x + h), lroundf(y1 + h), BLACK);
+  c.fillTriangle(lroundf(x), lroundf(y2), lroundf(x - h), lroundf(y2 - h), lroundf(x + h), lroundf(y2 - h), BLACK);
+}
+
+static int16_t seg_advance(char ch, int16_t h) {
+  if (ch == ':') return h * 3 / 10;
+  return h * 6 / 10;  // digit width 0.5 h plus 0.1 h spacing
+}
+
+int16_t seg_width(const char* s, int16_t h) {
+  int16_t w = 0;
+  for (; *s; s++) w += seg_advance(*s, h);
+  return w > 0 ? w - h / 10 : 0;  // no spacing after the last character
+}
+
+int16_t seg_text(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t h) {
+  const float t = h * 0.13f, g = t * 0.18f, w = h * 0.5f;  // thickness, gap, digit width
+  int16_t x0 = x;
+  for (; *s; s++) {
+    char ch = *s;
+    if (ch == ':') {
+      int16_t d = (int16_t)(t * 1.1f), cx = x + (int16_t)(h * 0.1f);
+      c.fillRect(cx - d / 2, y + h * 3 / 10 - d / 2, d, d, BLACK);
+      c.fillRect(cx - d / 2, y + h * 7 / 10 - d / 2, d, d, BLACK);
+    } else {
+      uint8_t b = seg_bits(ch);
+      float l = x + t / 2, r = x + w - t / 2, top = y + t / 2, mid = y + h / 2.0f, bot = y + h - t / 2;
+      if (b & 0x01) seg_h(c, l + g, r - g, top, t);
+      if (b & 0x02) seg_v(c, r, top + g, mid - g, t);
+      if (b & 0x04) seg_v(c, r, mid + g, bot - g, t);
+      if (b & 0x08) seg_h(c, l + g, r - g, bot, t);
+      if (b & 0x10) seg_v(c, l, mid + g, bot - g, t);
+      if (b & 0x20) seg_v(c, l, top + g, mid - g, t);
+      if (b & 0x40) seg_h(c, l + g, r - g, mid, t);
+    }
+    x += seg_advance(ch, h);
+  }
+  return x - x0;
+}
+
 void with_commas(char* out, size_t n, uint32_t v) {
   char tmp[16];
   snprintf(tmp, sizeof tmp, "%lu", (unsigned long)v);
