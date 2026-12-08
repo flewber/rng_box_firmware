@@ -5,6 +5,10 @@
 //   2. Charge on USB with no extra load. Alec presses Generate when the SHIM's charge LED
 //      goes out (the firmware cannot see the battery while USB powers VSYS).
 //   3. Unplug USB: discharge again from full under the same load until the cutoff.
+// Extra load (optional): with the RTC module unplugged, GP14 (its SDA pin) drives a
+// transistor and resistors on the RTC header's 3V3 and GND, high while discharging. Used
+// only when no RTC answers, so it never fights the I2C bus; times are then seconds since
+// boot. Base or gate needs a 10k pull-down so the load is off while the Pico is not driving.
 // Each record also holds GP27 and GP28 (SHIM pin 34) to check whether either follows the
 // battery (Q8), VBUS, and the chip temperature. The test state is in flash too, so a
 // brownout or a reboot picks it up again: the box opens this page at boot.
@@ -28,6 +32,8 @@ constexpr uint32_t SAMPLE_MS = 60000;
 constexpr uint32_t CHARGE_REDRAW_MS = 10UL * 60000;  // screen updates while charging
 // PIN_LED (GP25, the Pico 2 onboard LED, from the core): part of the load, and a sign it runs.
 constexpr int PIN_GP27 = 27, PIN_GP28 = 28;
+constexpr int PIN_EXT_LOAD = cfg::PIN_RTC_SDA;  // GP14 on the carrier
+bool g_ext = false;  // RTC missing: GP14 drives the extra load, time = uptime
 
 enum class Phase : uint8_t { Idle = 0, Discharge1 = 1, Charge = 2, Discharge2 = 3, Done = 4 };
 const char* const PHASE_NAME[] = {"idle", "discharge 1", "charge", "discharge 2", "done"};
@@ -69,7 +75,7 @@ uint16_t adc_mv(int pin, float scale) {
 
 uint32_t now_unix() {
   int64_t t;
-  if (rtc_read_unix(t) && t > 0) return (uint32_t)t;
+  if (!g_ext && rtc_read_unix(t) && t > 0) return (uint32_t)t;
   return millis() / 1000;  // no RTC: uptime (the dump marks it with up_min)
 }
 
@@ -98,6 +104,15 @@ class BatteryMode : public Mode {
     last_draw_ = 0;
     log_count_ = log_records();
     pinMode(PIN_LED, OUTPUT);
+    if (!g_ext) {
+      int64_t t;
+      g_ext = !rtc_read_unix(t);  // checked once: after this GP14 is a plain output
+      if (g_ext) {
+        pinMode(PIN_EXT_LOAD, OUTPUT);
+        digitalWrite(PIN_EXT_LOAD, LOW);
+        Serial.println("[bat] no RTC: GP14 drives the extra load, times are seconds since boot");
+      }
+    }
     full_next_ = true;
   }
 
@@ -177,14 +192,14 @@ class BatteryMode : public Mode {
       line("1 Empty it under load");
       line("2 Charge to full on USB");
       line("3 Empty it again");
-      snprintf(b, sizeof b, "Log: %lu samples", (unsigned long)log_count_);
+      snprintf(b, sizeof b, "Log: %lu, %s", (unsigned long)log_count_, g_ext ? "GP14 load" : "no extra load");
       line(b);
       draw::button(c, "Start", 14, 240, 150, 44, sel_ == 0);
       draw::button(c, "Delete log", 180, 240, 150, 44, sel_ == 1);
       return;
     }
     static const char* const STEP[] = {"", "1/3: discharge", "2/3: charge", "3/3: discharge", "3/3: done"};
-    uint32_t el = now_unix() - st_.phase_start;
+    uint32_t t = now_unix(), el = t > st_.phase_start ? t - st_.phase_start : 0;  // uptime clock restarts at boot
     snprintf(b, sizeof b, "Step %s", STEP[(int)p]);
     line(b);
     snprintf(b, sizeof b, "VSYS %.3f V, %lu:%02lu h", last_.vsys_mv / 1000.0f, (unsigned long)(el / 3600),
@@ -204,7 +219,7 @@ class BatteryMode : public Mode {
         } else {
           snprintf(b, sizeof b, "High load to %.2f V", st_.cutoff_mv / 1000.0f);
           line(b);
-          line("(Pico LED on)");
+          line(g_ext ? "(LED on, GP14 load on)" : "(Pico LED on)");
         }
         break;
       case Phase::Charge:
@@ -241,12 +256,12 @@ class BatteryMode : public Mode {
     File f = LittleFS.open(LOG_PATH, "r");
     uint32_t n = f ? f.size() / sizeof(Rec) : 0;
     out.printf("BATLOG %lu\n", (unsigned long)n);
-    out.println("unix,phase,vsys_mv,gp28_mv,gp27_mv,temp_c,vbus,load,flags,up_min");
+    out.println("unix,phase,vsys_mv,gp28_mv,gp27_mv,temp_c,vbus,load,flags,up_min,ext");
     Rec r;
     while (f && f.read((uint8_t*)&r, sizeof r) == sizeof r)
-      out.printf("%lu,%u,%u,%u,%u,%.1f,%u,%u,%u,%u\n", (unsigned long)r.t, r.phase, r.vsys_mv, r.gp28_mv,
+      out.printf("%lu,%u,%u,%u,%u,%.1f,%u,%u,%u,%u,%u\n", (unsigned long)r.t, r.phase & 0x7F, r.vsys_mv, r.gp28_mv,
                  r.gp27_mv, r.temp_c10 / 10.0f, r.flags & F_VBUS ? 1 : 0, r.flags & F_LOAD ? 1 : 0,
-                 r.flags, r.up_min);
+                 r.flags, r.up_min, r.phase >> 7);
     if (f) f.close();
     out.println("END");
   }
@@ -324,7 +339,8 @@ class BatteryMode : public Mode {
     if (on == g_battery_burn) return;
     g_battery_burn = on;
     digitalWrite(PIN_LED, on ? HIGH : LOW);
-    Serial.printf("[bat] load %s\n", on ? "on" : "off");
+    if (g_ext) digitalWrite(PIN_EXT_LOAD, on ? HIGH : LOW);
+    Serial.printf("[bat] load %s%s\n", on ? "on" : "off", g_ext ? " (with GP14 extra load)" : "");
   }
 
   void sample(uint8_t flags) {
@@ -334,7 +350,7 @@ class BatteryMode : public Mode {
     r.gp28_mv = adc_mv(PIN_GP28, 1.0f);
     r.gp27_mv = adc_mv(PIN_GP27, 1.0f);
     r.temp_c10 = (int16_t)lroundf(analogReadTemp() * 10.0f);
-    r.phase = st_.phase;
+    r.phase = st_.phase | (g_ext ? 0x80 : 0);  // bit 7: extra load fitted, uptime clock
     r.flags = flags | (power_usb_present() ? F_VBUS : 0) | (g_battery_burn ? F_LOAD : 0) | (first_sample_ ? F_BOOT : 0);
     r.up_min = (uint16_t)(millis() / 60000);
     first_sample_ = false;
@@ -344,7 +360,7 @@ class BatteryMode : public Mode {
       if (f) { f.write((const uint8_t*)&r, sizeof r); f.close(); log_count_++; }
     }
     Serial.printf("[bat] %lu %s vsys %u mV gp28 %u gp27 %u temp %.1f flags 0x%02X\n", (unsigned long)r.t,
-                  PHASE_NAME[r.phase], r.vsys_mv, r.gp28_mv, r.gp27_mv, r.temp_c10 / 10.0f, r.flags);
+                  PHASE_NAME[r.phase & 0x7F], r.vsys_mv, r.gp28_mv, r.gp27_mv, r.temp_c10 / 10.0f, r.flags);
   }
 
   uint32_t log_records() {
