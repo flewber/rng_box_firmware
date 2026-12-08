@@ -1,7 +1,7 @@
 // RNG modes (T008): coin, binary coin, one die, two dice, a card, 1 in N. Every draw comes
 // from the TRNG driver (D018); trng_uniform uses rejection sampling, so there is no modulo
-// bias. Card draws are independent (D006). The card flip animation setting (ui-spec 8) is
-// not implemented yet.
+// bias. Card draws are independent (D006). The card can flip over from its back (setting
+// card_flip_anim, ui-spec 8).
 #include <trng.h>
 #include "digit_editor.h"
 #include "draw.h"
@@ -31,10 +31,23 @@ class RngMode : public Mode {
       case ModeId::BinaryCoin: a_ = trng_uniform(2); break;
       case ModeId::Die: a_ = trng_uniform(6) + 1; break;
       case ModeId::TwoDice: a_ = trng_uniform(6) + 1; b_ = trng_uniform(6) + 1; break;
-      case ModeId::Card: a_ = trng_uniform(52); break;  // rank = a % 13, suit = a / 13
+      case ModeId::Card:
+        a_ = trng_uniform(52);  // rank = a % 13, suit = a / 13
+        frame_ = settings().card_flip_anim ? 0 : FLIP_FRAMES - 1;
+        rendered_ = false;
+        break;
       default: a_ = trng_uniform(n()) + 1; break;       // 1 in N: uniform on [1, N] (D006)
     }
     count_++;
+  }
+  // Card flip (ui-spec 8, setting card_flip_anim): one partial refresh per frame, so the
+  // next frame starts only after the previous one has been drawn.
+  bool tick(uint32_t now_ms) override {
+    (void)now_ms;
+    if (id_ != ModeId::Card || frame_ >= FLIP_FRAMES - 1 || !rendered_) return false;
+    frame_++;
+    rendered_ = false;
+    return true;
   }
   bool on_event(Event e) override {
     if (id_ != ModeId::OneInN) return false;
@@ -94,10 +107,8 @@ class RngMode : public Mode {
         draw::die(c, (c.width() - 160) / 2, 80, 160, a_);
         break;
       case ModeId::TwoDice:
-        draw::die(c, 50, 68, 130, a_);
-        draw::die(c, 220, 68, 130, b_);
-        snprintf(buf, sizeof buf, "%lu + %lu = %lu", (unsigned long)a_, (unsigned long)b_, (unsigned long)(a_ + b_));
-        draw::text_centered(c, buf, 250, draw::FONT_MED);
+        draw::die(c, 35, 80, 150, a_);
+        draw::die(c, 215, 80, 150, b_);
         break;
       case ModeId::Card: render_card(c); break;
       default: {
@@ -120,31 +131,74 @@ class RngMode : public Mode {
     uint32_t v = settings().one_in_n;
     return v < 1 ? 1 : v > N_MAX ? N_MAX : v;
   }
+  // Flip frames: card width as a fraction of full, back or face. Frame with width 0 = edge on.
+  static constexpr uint8_t FLIP_FRAMES = 5;
+  static constexpr float FLIP_W[FLIP_FRAMES] = {1.0f, 0.45f, 0.0f, 0.45f, 1.0f};
+  static constexpr bool FLIP_FACE[FLIP_FRAMES] = {false, false, false, true, true};
+  static constexpr int16_t CW = 170, CH = 236, CY = 52;
+
   void render_card(GFXcanvas1& c) {
+    rendered_ = true;
+    const int16_t cx = c.width() / 2;
+    const float k = FLIP_W[frame_ < FLIP_FRAMES ? frame_ : FLIP_FRAMES - 1];
+    if (k <= 0) {  // edge on: the card's thickness
+      c.fillRect(cx - 2, CY, 4, CH, draw::BLACK);
+      return;
+    }
+    static GFXcanvas1 card(CW, CH);  // drawn full size, then squeezed horizontally
+    if (FLIP_FACE[frame_]) card_face(card); else card_back(card);
+    const int16_t w = (int16_t)(CW * k + 0.5f), x0 = cx - w / 2;
+    for (int16_t dx = 0; dx < w; dx++) {
+      int16_t sx = (int16_t)((int32_t)dx * CW / w);
+      for (int16_t y = 0; y < CH; y++)
+        if (!card.getPixel(sx, y)) c.drawPixel(x0 + dx, CY + y, draw::BLACK);
+    }
+  }
+  static void card_outline(GFXcanvas1& t) {
+    t.fillScreen(draw::WHITE);
+    t.fillRoundRect(0, 0, CW, CH, 12, draw::BLACK);
+    t.fillRoundRect(3, 3, CW - 6, CH - 6, 10, draw::WHITE);
+  }
+  void card_face(GFXcanvas1& t) const {
     const uint8_t rank = a_ % 13, st = a_ / 13;
-    const int16_t x = 40, y = 54, w = 144, h = 200;
-    c.fillRoundRect(x, y, w, h, 12, draw::BLACK);
-    c.fillRoundRect(x + 3, y + 3, w - 6, h - 6, 10, draw::WHITE);
-    // Corner indices, top-left and bottom-right.
-    draw::text_at(c, RANK_SHORT[rank], x + 12, y + 34, draw::FONT_MED);
-    draw::suit(c, x + 26, y + 56, 24, st);
+    card_outline(t);
+    draw::text_at(t, RANK_SHORT[rank], 12, 36, draw::FONT_MED);  // corner indices
+    draw::suit(t, 27, 60, 26, st);
     int16_t bx, by;
     uint16_t bw, bh;
-    c.setFont(draw::FONT_MED);
-    c.getTextBounds(RANK_SHORT[rank], 0, 0, &bx, &by, &bw, &bh);
-    draw::text_at(c, RANK_SHORT[rank], x + w - 12 - (int16_t)bw - bx, y + h - 14, draw::FONT_MED);
-    draw::suit(c, x + w - 26, y + h - 64, 24, st);
-    // Big pip in the middle.
-    draw::suit(c, x + w / 2, y + h / 2, 70, st);
-    // Name beside the card.
-    draw::text_at(c, RANK_LONG[rank], 212, 150, draw::FONT_MED);
-    draw::text_at(c, "of", 212, 190, draw::FONT_SMALL);
-    draw::text_at(c, SUIT_NAME[st], 212, 230, draw::FONT_MED);
+    t.setFont(draw::FONT_MED);
+    t.getTextBounds(RANK_SHORT[rank], 0, 0, &bx, &by, &bw, &bh);
+    draw::text_at(t, RANK_SHORT[rank], CW - 12 - (int16_t)bw - bx, CH - 14, draw::FONT_MED);
+    draw::suit(t, CW - 27, CH - 66, 26, st);
+    draw::suit(t, CW / 2, CH / 2, 84, st);  // big pip
+  }
+  static void card_back(GFXcanvas1& t) {
+    card_outline(t);
+    // Diagonal lattice inside an inset frame.
+    const int16_t m = 12, x0 = m, y0 = m, x1 = CW - m, y1 = CH - m;
+    t.drawRect(x0 - 3, y0 - 3, x1 - x0 + 6, y1 - y0 + 6, draw::BLACK);
+    for (int16_t d = -(y1 - y0); d < x1 - x0; d += 12) {
+      for (int16_t i = 0; i < y1 - y0; i++) {
+        int16_t xa = x0 + d + i, xb = x1 - (d + i) - 1;  // two diagonals
+        if (xa >= x0 && xa < x1) t.drawPixel(xa, y0 + i, draw::BLACK);
+        if (xb >= x0 && xb < x1) t.drawPixel(xb, y0 + i, draw::BLACK);
+      }
+    }
+    // Blank oval in the middle with a question mark.
+    t.fillRoundRect(CW / 2 - 34, CH / 2 - 26, 68, 52, 24, draw::WHITE);
+    t.drawRoundRect(CW / 2 - 34, CH / 2 - 26, 68, 52, 24, draw::BLACK);
+    t.drawRoundRect(CW / 2 - 33, CH / 2 - 25, 66, 50, 23, draw::BLACK);
+    int16_t bx, by;
+    uint16_t bw, bh;
+    t.setFont(draw::FONT_MED);
+    t.getTextBounds("?", 0, 0, &bx, &by, &bw, &bh);
+    draw::text_at(t, "?", CW / 2 - (int16_t)bw / 2 - bx, CH / 2 + (int16_t)bh / 2, draw::FONT_MED);
   }
 
   ModeId id_;
   uint32_t a_ = 0, b_ = 0, count_ = 0;
-  bool gear_focus_ = false, editing_ = false;
+  bool gear_focus_ = false, editing_ = false, rendered_ = false;
+  uint8_t frame_ = 0;
   DigitEditor editor_;
 };
 

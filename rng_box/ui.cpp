@@ -25,7 +25,7 @@ uint32_t make_tag(PanelKind k, bool battery_low, uint16_t data) {
 
 const char* const HOME_ITEMS[] = {"RNG", "Clock", "Game of Life"};
 constexpr uint8_t HOME_GEAR = 3;  // cursor index of the gear
-enum SettingsItem : uint8_t { SET_GENERATE, SET_STANDBY, SET_BATTERY, SET_STORAGE, SET_ABOUT, SET_COUNT };
+enum SettingsItem : uint8_t { SET_GENERATE, SET_STANDBY, SET_CARD_FLIP, SET_BATTERY, SET_STORAGE, SET_ABOUT, SET_COUNT };
 
 Screen screen = Screen::Home;
 Phase phase = Phase::Awake;
@@ -229,6 +229,7 @@ void handle(Event e) {
         if (set_sel == SET_GENERATE) cycle_action(s);
         else if (set_sel == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
+        else if (set_sel == SET_CARD_FLIP) s.card_flip_anim = !s.card_flip_anim;
         else if (set_sel == SET_STORAGE) { enter_storage(); return; }
         dirty = true;  // Battery and About just redraw (fresh voltage)
       } else if (e == Event::Back) go(Screen::Home);  // saves on leave
@@ -265,6 +266,7 @@ void render(GFXcanvas1& c) {
       static char lines[SET_COUNT][44];
       snprintf(lines[SET_GENERATE], 44, "Generate: %s", action_name(s.gen_action, s.gen_slot));
       snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
+      snprintf(lines[SET_CARD_FLIP], 44, "Card flip: %s", s.card_flip_anim ? "on" : "off");
       snprintf(lines[SET_BATTERY], 44, "Battery: %.2f V", power_vsys_volts());  // T011: %
       snprintf(lines[SET_STORAGE], 44, "Storage: white + off");
       snprintf(lines[SET_ABOUT], 44, "About: v%s", cfg::FW_VERSION);
