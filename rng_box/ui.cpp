@@ -311,6 +311,37 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
   wake(w);
 }
 
+// USB serial debug commands (bench only; the box never sends anything anywhere):
+//   s           dump the frame on the panel: "SCREEN 400 300", 300 hex lines (raw buffer,
+//               rotated 180 degrees like the canvas), "END"; tools/screenshot.py makes a PNG
+//   r l k h b g inject dial right (CW), left (CCW), click, hold, Back, Generate
+static Event serial_debug() {
+  while (Serial.available()) {
+    char ch = Serial.read();
+    switch (ch) {
+      case 'r': return Event::TurnCW;
+      case 'l': return Event::TurnCCW;
+      case 'k': return Event::Click;
+      case 'h': return Event::Hold;
+      case 'b': return Event::Back;
+      case 'g': return Event::Generate;
+      case 's': {
+        const uint8_t* buf = display_shown_canvas().getBuffer();
+        const int row = 400 / 8;
+        Serial.println("SCREEN 400 300");
+        for (int y = 0; y < 300; y++) {
+          for (int x = 0; x < row; x++) Serial.printf("%02X", buf[y * row + x]);
+          Serial.println();
+        }
+        Serial.println("END");
+        break;
+      }
+      default: break;
+    }
+  }
+  return Event::None;
+}
+
 void ui_loop() {
   if (phase == Phase::Standby) {
     standby_poll();
@@ -318,6 +349,7 @@ void ui_loop() {
   }
   uint32_t now = millis();
   Event e = input_poll(now);
+  if (e == Event::None) e = serial_debug();
   if (e != Event::None) {
     last_input_ms = now;
     handle(e);

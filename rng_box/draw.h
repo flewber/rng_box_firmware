@@ -16,6 +16,16 @@ void title(GFXcanvas1& c, const char* s);
 // sel outside 0..n-1 highlights nothing.
 void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top);
 void gear(GFXcanvas1& c, bool selected);   // always bottom-right
+// A push button: label in a box; selected = thick border (same as the menu highlight).
+void button(GFXcanvas1& c, const char* label, int16_t x, int16_t y, int16_t w, int16_t h, bool selected);
+// Die face with pips, top-left at (x, y), size x size px, value 1..6.
+void die(GFXcanvas1& c, int16_t x, int16_t y, int16_t size, uint8_t value);
+// Card suit symbol centred on (cx, cy), about s px tall. suit: 0 clubs, 1 diamonds,
+// 2 hearts, 3 spades. Red suits (diamonds, hearts) are drawn hollow: the panel is black
+// and white only, and hollow vs solid tells the colours apart.
+void suit(GFXcanvas1& c, int16_t cx, int16_t cy, int16_t s, uint8_t suit);
+// 1234567 -> "1,234,567"
+void with_commas(char* out, size_t n, uint32_t v);
 void arrow_up(GFXcanvas1& c, int16_t cx, int16_t tip_y);
 // Status overlay drawn on every screen. battery_low is passed in (not read here) so a
 // screen re-rendered after a cold boot comes out identical.
