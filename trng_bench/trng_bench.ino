@@ -13,6 +13,7 @@
 //   u <n> [draws]     histogram of trng_uniform(n) for 2 <= n <= 64 (default 60000 draws)
 #include <trng.h>
 #include "hardware/structs/trng.h"  // only for printing RNG_VERSION
+#include <bench_clear.h>  // hold Generate 5 s: clear the screen to white
 
 static uint8_t chain = TRNG_DEFAULT_CHAIN;
 static uint32_t sample_cnt = TRNG_DEFAULT_SAMPLE_CNT;

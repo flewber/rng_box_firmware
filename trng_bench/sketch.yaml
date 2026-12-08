@@ -8,4 +8,8 @@ profiles:
         platform_index_url: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
     libraries:
       - dir: ../trng
+      - GxEPD2 (1.6.9)
+      - Adafruit GFX Library (2.0.0)
+      - Adafruit BusIO (1.17.4)
+      - dir: ../bench_clear
 default_profile: pico2

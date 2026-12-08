@@ -6,6 +6,7 @@
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <Fonts/FreeMonoBold12pt7b.h>
 #include <trng.h>  // direct TRNG driver, D018
+#include <bench_clear.h>  // hold Generate 5 s: clear the screen to white
 
 // Pins: carrier perfboard, D024 in rng_box_planning. Define RNG_BENCH for the old breadboard.
 #ifndef RNG_BENCH

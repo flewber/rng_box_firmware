@@ -28,6 +28,13 @@ Toolchain versions are pinned per sketch in `sketch.yaml` (arduino-pico 6.4.0, G
 | `trng/` | Direct RP2350 TRNG driver with health checks (D018, T020). Used as a local library: add `- dir: ../trng` to a sketch's `sketch.yaml` |
 | `trng_bench/` | T020 bench tool: TRNG throughput, raw capture over serial, error and fault path tests |
 | `tools/` | deploy script, udev rule, bitmap converter, `trng_check.py` (bias and runs check on a TRNG capture) |
+| `pin_scan/` | Carrier bring-up: GPIO shorts to GND, 3V3 or each other, RTC on I2C1 (no bench_clear: it drives the display pins) |
+| `input_check/` | Carrier bring-up: raw encoder and button states, quadrature step count |
+| `power_check/` | Carrier bring-up: VBUS, VSYS and GP28 once a second, logged in RAM (`d` dumps it after a USB unplug) |
+| `bench_clear/` | Library for every carrier test sketch: hold Generate 5 s to clear the screen to white and sleep the panel |
 | `splash_demo/` | Startup splash with Alec's emblem and credit line (D017); bitmap made by `tools/bitmap_to_header.py` from `assets/` |
+
+## Test sketch convention
+Every test sketch on the carrier pins includes `bench_clear` (add `- dir: ../bench_clear` plus the three GxEPD2 libraries to `sketch.yaml`, and `#include <bench_clear.h>`), so holding Generate for 5 s always leaves the panel white and asleep for storage. It runs on core 1, so such a sketch cannot use core 1 itself. Exceptions: `pin_scan`, and sketches still on the old breadboard pins (add it when porting them).
 
 Copyright (c) 2026 Alec Steinkraus.

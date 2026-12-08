@@ -3,6 +3,7 @@
 // shows up as extra lines) and decodes the KY-040 quadrature into a step count.
 // Pins: ENC CLK GP21, ENC DT GP20, ENC SW GP19, Generate GP22, Back GP13.
 #include <Arduino.h>
+#include <bench_clear.h>  // hold Generate 5 s: clear the screen to white
 
 struct In { uint8_t pin; const char* name; };
 static const In INS[] = {{21, "CLK"}, {20, "DT"}, {19, "SW"}, {22, "GEN"}, {13, "BACK"}};

@@ -9,6 +9,7 @@
 // Optional: jumper SQW to GP16 (pin 21) to watch the INT pin (internal pull-up here).
 #include <Wire.h>
 #include <time.h>
+#include <bench_clear.h>  // hold Generate 5 s: clear the screen to white
 
 #ifndef RNG_BENCH
 constexpr int PIN_SDA = 14, PIN_SCL = 15, PIN_SQW_PROBE = 16;  // GP16 is unused on the carrier

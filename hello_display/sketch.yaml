@@ -10,4 +10,5 @@ profiles:
       - Adafruit GFX Library (2.0.0)
       - Adafruit BusIO (1.17.4)
       - dir: ../trng
+      - dir: ../bench_clear
 default_profile: pico2
