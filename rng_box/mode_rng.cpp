@@ -131,27 +131,36 @@ class RngMode : public Mode {
     uint32_t v = settings().one_in_n;
     return v < 1 ? 1 : v > N_MAX ? N_MAX : v;
   }
-  // Flip frames: card width as a fraction of full, back or face. Frame with width 0 = edge on.
+  // Flip frames: the card turns about its horizontal axis, top edge toward the viewer
+  // (Alec, 2026-12-08). Per frame: height as a fraction of full, and the widths of the top
+  // and bottom edges (perspective: the nearer edge is wider). Height 0 = edge on. The edge
+  // that starts at the top stays nearer and ends at the bottom, so on the face side the
+  // wide edge is the bottom one.
   static constexpr uint8_t FLIP_FRAMES = 5;
-  static constexpr float FLIP_W[FLIP_FRAMES] = {1.0f, 0.45f, 0.0f, 0.45f, 1.0f};
+  static constexpr float FLIP_H[FLIP_FRAMES] = {1.0f, 0.45f, 0.0f, 0.45f, 1.0f};
+  static constexpr float FLIP_TOP[FLIP_FRAMES] = {1.0f, 1.18f, 1.0f, 0.85f, 1.0f};
+  static constexpr float FLIP_BOT[FLIP_FRAMES] = {1.0f, 0.85f, 1.0f, 1.18f, 1.0f};
   static constexpr bool FLIP_FACE[FLIP_FRAMES] = {false, false, false, true, true};
   static constexpr int16_t CW = 170, CH = 236, CY = 52;
 
   void render_card(GFXcanvas1& c) {
     rendered_ = true;
-    const int16_t cx = c.width() / 2;
-    const float k = FLIP_W[frame_ < FLIP_FRAMES ? frame_ : FLIP_FRAMES - 1];
-    if (k <= 0) {  // edge on: the card's thickness
-      c.fillRect(cx - 2, CY, 4, CH, draw::BLACK);
+    const int16_t cx = c.width() / 2, cy = CY + CH / 2;
+    const uint8_t f = frame_ < FLIP_FRAMES ? frame_ : FLIP_FRAMES - 1;
+    if (FLIP_H[f] <= 0) {  // edge on: the card's thickness
+      c.fillRect(cx - CW / 2, cy - 2, CW, 4, draw::BLACK);
       return;
     }
-    static GFXcanvas1 card(CW, CH);  // drawn full size, then squeezed horizontally
-    if (FLIP_FACE[frame_]) card_face(card); else card_back(card);
-    const int16_t w = (int16_t)(CW * k + 0.5f), x0 = cx - w / 2;
-    for (int16_t dx = 0; dx < w; dx++) {
-      int16_t sx = (int16_t)((int32_t)dx * CW / w);
-      for (int16_t y = 0; y < CH; y++)
-        if (!card.getPixel(sx, y)) c.drawPixel(x0 + dx, CY + y, draw::BLACK);
+    static GFXcanvas1 card(CW, CH);  // drawn flat at full size, then projected
+    if (FLIP_FACE[f]) card_face(card); else card_back(card);
+    const int16_t h = (int16_t)(CH * FLIP_H[f] + 0.5f), y0 = cy - h / 2;
+    for (int16_t dy = 0; dy < h; dy++) {
+      float v = (dy + 0.5f) / h;  // 0 = top row, 1 = bottom row
+      int16_t sy = (int16_t)(v * CH);
+      int16_t w = (int16_t)(CW * (FLIP_TOP[f] + (FLIP_BOT[f] - FLIP_TOP[f]) * v) + 0.5f);
+      int16_t x0 = cx - w / 2;
+      for (int16_t dx = 0; dx < w; dx++)
+        if (!card.getPixel((int16_t)((int32_t)dx * CW / w), sy)) c.drawPixel(x0 + dx, y0 + dy, draw::BLACK);
     }
   }
   static void card_outline(GFXcanvas1& t) {
