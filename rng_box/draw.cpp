@@ -56,23 +56,31 @@ static void quad(GFXcanvas1& c, float x0, float y0, float x1, float y1, float x2
   c.fillTriangle(lroundf(x0), lroundf(y0), lroundf(x2), lroundf(y2), lroundf(x3), lroundf(y3), col);
 }
 
-void gear(GFXcanvas1& c, bool selected) {
-  // Machined look: 8 square-cut teeth on a round body, with a round hole.
-  const int16_t cx = c.width() - 30, cy = c.height() - 30;
-  const float body = 13.5f, tip = 19.0f, half = 3.6f;  // tooth half-width (px), constant along its length
+// One gear silhouette: round body plus 8 tapered, square-cut teeth.
+static void gear_shape(GFXcanvas1& c, int16_t cx, int16_t cy, float body, float tip, float hb, float ht, uint16_t col) {
   for (int i = 0; i < 8; i++) {
-    float a = i * (float)M_PI / 4 + (float)M_PI / 8;
+    float a = i * (float)M_PI / 4;  // teeth at 0, 45, 90 ... degrees (one straight up, as in the reference)
     float ux = cosf(a), uy = sinf(a), vx = -uy, vy = ux;
     float r0 = body - 2;  // start inside the body so there is no seam
-    quad(c, cx + r0 * ux - half * vx, cy + r0 * uy - half * vy, cx + tip * ux - half * vx, cy + tip * uy - half * vy,
-         cx + tip * ux + half * vx, cy + tip * uy + half * vy, cx + r0 * ux + half * vx, cy + r0 * uy + half * vy,
-         BLACK);
+    quad(c, cx + r0 * ux - hb * vx, cy + r0 * uy - hb * vy, cx + tip * ux - ht * vx, cy + tip * uy - ht * vy,
+         cx + tip * ux + ht * vx, cy + tip * uy + ht * vy, cx + r0 * ux + hb * vx, cy + r0 * uy + hb * vy, col);
   }
-  c.fillCircle(cx, cy, (int16_t)body, BLACK);
-  c.fillCircle(cx, cy, 5, WHITE);
+  c.fillCircle(cx, cy, lroundf(body), col);
+}
+
+void gear(GFXcanvas1& c, bool selected) {
+  // Outline style (Alec's reference, 2026-12-08): bold outlined gear, 8 slightly tapered square
+  // teeth, and a large outlined circle in the middle. Drawn as black silhouette, then the same
+  // shape inset by the stroke in white, then the centre ring.
+  const int16_t cx = c.width() - 30, cy = c.height() - 30;
+  const float tip = 21.0f, body = 16.5f, hb = 4.6f, ht = 3.4f, t = 3.0f;
+  gear_shape(c, cx, cy, body, tip, hb, ht, BLACK);
+  gear_shape(c, cx, cy, body - t, tip - t, hb - t * 0.8f, ht - t * 0.8f, WHITE);
+  c.fillCircle(cx, cy, 9, BLACK);
+  c.fillCircle(cx, cy, 6, WHITE);
   if (selected) {
+    c.drawRect(cx - 26, cy - 26, 52, 52, BLACK);
     c.drawRect(cx - 25, cy - 25, 50, 50, BLACK);
-    c.drawRect(cx - 24, cy - 24, 48, 48, BLACK);
   }
 }
 
