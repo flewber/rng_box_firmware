@@ -41,7 +41,9 @@ constexpr uint32_t IDLE_STANDBY_MS = 10UL * 60UL * 1000UL;  // D006: 10 min, all
 constexpr uint32_t LATCH_OFF_WAIT_MS = 5000;  // latch switch-off takes ~2 to 3 s (D014)
 constexpr uint32_t DEBOUNCE_MS = 20;          // T006 may tune
 constexpr uint32_t DIAL_HOLD_MS = 800;        // dial hold = Home (D006); T006 may tune
-constexpr int ENC_STEPS_PER_DETENT = 4;       // KY-040 is usually 4; T006 confirms on the bench
+constexpr int ENC_STEPS_PER_DETENT = 4;       // measured on the carrier 2026-12-08: 4 per detent, rest state CLK=DT=1
+// Measured on the carrier 2026-12-08: clockwise gives negative counts with A = CLK, B = DT.
+constexpr bool ENC_CW_IS_NEGATIVE = true;
 
 // USB: keep HOLD high while USB power is present so serial debugging stays up
 // (context/wiring.md, "Flashing with the latch fitted"). No effect on battery life.

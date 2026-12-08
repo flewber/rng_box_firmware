@@ -111,9 +111,11 @@ Event input_poll(uint32_t now) {
   if (c >= cfg::ENC_STEPS_PER_DETENT) enc_count -= cfg::ENC_STEPS_PER_DETENT;
   else if (c <= -cfg::ENC_STEPS_PER_DETENT) enc_count += cfg::ENC_STEPS_PER_DETENT;
   interrupts();
-  // Direction depends on the A/B wiring; T006 confirms which way is clockwise.
-  if (c >= cfg::ENC_STEPS_PER_DETENT) push(Event::TurnCW);
-  else if (c <= -cfg::ENC_STEPS_PER_DETENT) push(Event::TurnCCW);
+  // Direction: cfg::ENC_CW_IS_NEGATIVE (measured on the carrier).
+  const Event up = cfg::ENC_CW_IS_NEGATIVE ? Event::TurnCCW : Event::TurnCW;
+  const Event down = cfg::ENC_CW_IS_NEGATIVE ? Event::TurnCW : Event::TurnCCW;
+  if (c >= cfg::ENC_STEPS_PER_DETENT) push(up);
+  else if (c <= -cfg::ENC_STEPS_PER_DETENT) push(down);
   if (!q_len) return Event::None;
   Event e = queue[q_head];
   q_head = (q_head + 1) % 8;
