@@ -185,19 +185,20 @@ static void seg_v(GFXcanvas1& c, float x, float y1, float y2, float t) {
   c.fillTriangle(lroundf(x), lroundf(y2), lroundf(x - h), lroundf(y2 - h), lroundf(x + h), lroundf(y2 - h), BLACK);
 }
 
-static int16_t seg_advance(char ch, int16_t h) {
+static int16_t seg_advance(char ch, int16_t h, float wf) {
   if (ch == ':') return h * 3 / 10;
-  return h * 6 / 10;  // digit width 0.5 h plus 0.1 h spacing
+  return (int16_t)(h * wf) + h / 10;  // digit width plus 0.1 h spacing
 }
 
-int16_t seg_width(const char* s, int16_t h) {
+int16_t seg_width(const char* s, int16_t h, float wf) {
   int16_t w = 0;
-  for (; *s; s++) w += seg_advance(*s, h);
+  for (; *s; s++) w += seg_advance(*s, h, wf);
   return w > 0 ? w - h / 10 : 0;  // no spacing after the last character
 }
 
-int16_t seg_text(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t h) {
-  const float t = h * 0.13f, g = t * 0.18f, w = h * 0.5f;  // thickness, gap, digit width
+int16_t seg_text(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t h, float wf) {
+  const float w = (int16_t)(h * wf);
+  const float t = fminf(h * 0.13f, w * 0.28f), g = t * 0.18f;  // thickness, gap
   int16_t x0 = x;
   for (; *s; s++) {
     char ch = *s;
@@ -216,7 +217,7 @@ int16_t seg_text(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t h) 
       if (b & 0x20) seg_v(c, l, top + g, mid - g, t);
       if (b & 0x40) seg_h(c, l + g, r - g, mid, t);
     }
-    x += seg_advance(ch, h);
+    x += seg_advance(ch, h, wf);
   }
   return x - x0;
 }

@@ -316,7 +316,8 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 // USB serial debug commands (bench only; the box never sends anything anywhere):
 //   s           dump the frame on the panel: "SCREEN 400 300", 300 hex lines (raw buffer,
 //               rotated 180 degrees like the canvas), "END"; tools/screenshot.py makes a PNG
-//   r l k h b g inject dial right (CW), left (CCW), click, hold, Back, Generate
+//   r l k h b g inject dial right (CW), left (CCW), click, hold, Back, Generate (in standby:
+//               wake)
 static Event serial_debug() {
   while (Serial.available()) {
     char ch = Serial.read();
@@ -346,7 +347,14 @@ static Event serial_debug() {
 
 void ui_loop() {
   if (phase == Phase::Standby) {
-    (void)serial_debug();  // screenshots work in standby; injected inputs are ignored there
+    // Screenshots work in standby. An injected Generate wakes like the Generate button;
+    // any other injected input wakes like the dial.
+    Event e = serial_debug();
+    if (e != Event::None) {
+      Serial.println("[ui] injected wake");
+      wake(e == Event::Generate ? WakeSource::Generate : WakeSource::Dial);
+      return;
+    }
     standby_poll();
     return;
   }

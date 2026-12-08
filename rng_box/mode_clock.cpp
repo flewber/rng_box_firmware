@@ -37,20 +37,24 @@ void fmt_time(char* out, size_t n, const char** ampm, const Civil& l) {
   }
 }
 
+// Big time in condensed seven-segment digits (Alec, 2026-12-08: 50% taller than the first
+// version; normal-width digits would not fit 400 px). AM/PM goes on the date line.
+constexpr float BIG_WF = 0.40f;  // widest that fits "12:47" in 400 px at 180 px tall
 void big_time(GFXcanvas1& c, const Civil& l, int16_t y, int16_t h) {
   char t[8];
   const char* ampm;
   fmt_time(t, sizeof t, &ampm, l);
-  int16_t w = draw::seg_width(t, h), extra = *ampm ? 54 : 0;
-  int16_t x = (c.width() - w - extra) / 2;
-  draw::seg_text(c, t, x, y, h);
-  if (*ampm) draw::text_at(c, ampm, x + w + 10, y + h, draw::FONT_MED);
+  int16_t w = draw::seg_width(t, h, BIG_WF);
+  draw::seg_text(c, t, (c.width() - w) / 2, y, h, BIG_WF);
 }
 
-void date_line(char* out, size_t n, const Civil& l, int64_t utc) {
-  char tz[16];
+void date_line(char* out, size_t n, const Civil& l, int64_t utc, bool with_ampm) {
+  char tz[16], t[8];
+  const char* ampm;
   fmt_offset(tz, sizeof tz, settings().utc_offset_min + (local_dst_now(utc) ? 60 : 0));
-  snprintf(out, n, "%s %d %s %d  %s", WEEKDAY_SHORT[l.weekday], l.day, MONTH_SHORT[l.month - 1], l.year, tz);
+  fmt_time(t, sizeof t, &ampm, l);
+  snprintf(out, n, "%s%s%s %d %s %d  %s", with_ampm ? ampm : "", with_ampm && *ampm ? "  " : "",
+           WEEKDAY_SHORT[l.weekday], l.day, MONTH_SHORT[l.month - 1], l.year, tz);
 }
 
 // "4,147 d 3 h 12 m to go" or, after the wrap, what 32-bit time reads.
@@ -89,9 +93,9 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
   const Civil l = civil_from_unix(local_from_utc(utc));
   switch (settings().clock_display % 4) {
     case 0:  // time
-      big_time(c, l, 50, 120);
-      date_line(buf, sizeof buf, l, utc);
-      draw::text_centered(c, buf, 232, draw::FONT_SMALL);
+      big_time(c, l, 32, 180);
+      date_line(buf, sizeof buf, l, utc, true);
+      draw::text_centered(c, buf, 262, draw::FONT_SMALL);
       break;
     case 1: {  // Y2038
       draw::text_centered(c, "Y2038", 34, draw::FONT_MED);
@@ -105,13 +109,13 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
       break;
     }
     case 2: {  // time big, Y2038 small
-      big_time(c, l, 30, 100);
-      date_line(buf, sizeof buf, l, utc);
-      draw::text_centered(c, buf, 172, draw::FONT_SMALL);
+      big_time(c, l, 16, 150);
+      date_line(buf, sizeof buf, l, utc, true);
+      draw::text_centered(c, buf, 200, draw::FONT_SMALL);
       snprintf(buf, sizeof buf, "0x%08lX", (unsigned long)(uint32_t)utc);
-      draw::text_centered(c, buf, 214, draw::FONT_MED);
+      draw::text_centered(c, buf, 242, draw::FONT_MED);
       y2038_line(buf, sizeof buf, utc);
-      draw::text_centered(c, buf, 244, draw::FONT_SMALL);
+      draw::text_centered(c, buf, 272, draw::FONT_SMALL);
       break;
     }
     default: {  // Y2038 big, time small
@@ -123,7 +127,7 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
       fmt_time(t, sizeof t, &ampm, l);
       snprintf(buf, sizeof buf, "%s%s%s", t, *ampm ? " " : "", ampm);
       draw::text_centered(c, buf, 200, draw::FONT_MED);
-      date_line(buf, sizeof buf, l, utc);
+      date_line(buf, sizeof buf, l, utc, false);
       draw::text_centered(c, buf, 232, draw::FONT_SMALL);
       break;
     }

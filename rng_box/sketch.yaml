@@ -2,7 +2,8 @@
 # trng/ is this repo's TRNG driver (T020, D018), used as a local library.
 profiles:
   pico2:
-    fqbn: rp2040:rp2040:rpipico2
+    # 512 KB LittleFS for Life save slots (T009); the settings sector stays at the end of flash.
+    fqbn: rp2040:rp2040:rpipico2:flash=4194304_524288
     platforms:
       - platform: rp2040:rp2040 (6.4.0)
         platform_index_url: https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json

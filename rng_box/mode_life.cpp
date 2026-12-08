@@ -1,41 +1,188 @@
-// Game of Life: STUB for T009. Shows the settings it will use. T009 adds the grid
-// (cells drawn straight from the TRNG, D019), prefetch (D020), look-ahead end detection
-// (D021), the gear and generation overlay (D016), save slots and the stats card.
+// Game of Life (T009). Full-screen toroidal grid, one generation per screen update.
+// - Cells: 1, 2, 4, 8 or 16 px (D017); every cell of a new grid is one TRNG bit, so the
+//   starting density is 50% (Q17 still open) and there is no PRNG anywhere (D019).
+// - The next starting grid is drawn from the TRNG in the background as soon as a run
+//   starts (D020). It is written to flash when Life is left (a 1 px grid takes about 14 s
+//   to draw at the TRNG's 8.5 kbit/s, T020), read back and deleted on the next start.
+// - End detection: Brent's algorithm on a look-ahead copy finds the first generation of
+//   the final loop (mu) and its period (lambda), comparing whole grids (D021). The shown
+//   run ends when it reaches mu: then a new run starts (setting), after the optional
+//   stats card (D016).
+// - Dial turn shows the gear (bottom right) and the generation count (bottom left), both
+//   hidden 8 s after the last input (D016). Click with the gear shown opens the Life
+//   settings; otherwise click and Generate start a new run.
+// - Save slots 0 to F hold the full starting grid and its cell size (D019), as files in
+//   the LittleFS area of flash, written only when the user saves.
+#include <LittleFS.h>
 #include "draw.h"
+#include "life_core.h"
 #include "modes.h"
 
 namespace {
+using namespace life;
+
+constexpr uint32_t OVERLAY_MS = 8000, CARD_MS = 20000;
+constexpr uint32_t LOOK_BUDGET_MS = 35, FILL_BUDGET_MS = 35, SEED_BUDGET_MS = 400;
+const uint8_t SIZES[5] = {1, 2, 4, 8, 16};
+constexpr uint32_t SLOT_MAGIC = 0x4546494C;  // "LIFE"
+
+Grid g_cur, g_spare, g_start, g_next;
+
+struct SlotHeader { uint32_t magic; uint8_t version, px, reserved[2]; uint16_t w, h; };
+
+bool fs_ready() {
+  static bool tried = false, ok = false;
+  if (!tried) { tried = true; ok = LittleFS.begin(); }
+  return ok;
+}
+
+void slot_path(char* out, size_t n, int slot) { snprintf(out, n, slot < 0 ? "/life_next.bin" : "/life_%X.bin", slot & 15); }
+
+bool grid_save(int slot, const Geom& g, const Grid& a) {
+  if (!fs_ready()) return false;
+  char p[20];
+  slot_path(p, sizeof p, slot);
+  File f = LittleFS.open(p, "w");
+  if (!f) return false;
+  SlotHeader h = {SLOT_MAGIC, 1, (uint8_t)g.px, {0, 0}, (uint16_t)g.w, (uint16_t)g.h};
+  bool ok = f.write((const uint8_t*)&h, sizeof h) == sizeof h;
+  for (int y = 0; ok && y < g.h; y++) ok = f.write((const uint8_t*)a.r[y], g.wpr * 4) == (size_t)g.wpr * 4;
+  f.close();
+  return ok;
+}
+
+// Returns the cell size stored in the slot (0 if empty or unreadable); fills a if given.
+int grid_load(int slot, Grid* a) {
+  if (!fs_ready()) return 0;
+  char p[20];
+  slot_path(p, sizeof p, slot);
+  File f = LittleFS.open(p, "r");
+  if (!f) return 0;
+  SlotHeader h;
+  int px = 0;
+  if (f.read((uint8_t*)&h, sizeof h) == sizeof h && h.magic == SLOT_MAGIC && h.version == 1) {
+    Geom g = geom_for(h.px);
+    if (g.w == h.w && g.h == h.h) {
+      px = h.px;
+      for (int y = 0; a && y < g.h && px; y++)
+        if (f.read((uint8_t*)a->r[y], g.wpr * 4) != (size_t)g.wpr * 4) px = 0;
+    }
+  }
+  f.close();
+  return px;
+}
+
+enum LifeItem : uint8_t { L_SIZE, L_TIMEOUT, L_REGEN, L_COUNT, L_STATS, L_SAVE, L_LOAD, L_COUNT_ITEMS };
+
 class LifeMode : public Mode {
  public:
   const char* title() const override { return "Game of Life"; }
+
   void enter() override {
+    page_ = Page::Run;
+    overlay_until_ = 0;
+    geom_ = geom_for(settings().life_cell_px);
     if (pending_slot_ >= 0) {
-      loaded_slot_ = pending_slot_;  // T009: load the stored starting grid
+      int s = pending_slot_;
       pending_slot_ = -1;
-      new_seed_ = true;
-    } else {
-      generate();
+      if (start_from_slot(s)) return;
+    }
+    if (!next_.done()) restore_next();
+    new_run();
+  }
+
+  void leave() override {
+    // D020: keep a finished prefetch across power-off (written once, on leaving).
+    if (next_.done() && !next_saved_) next_saved_ = grid_save(-1, geom_, g_next);
+    settings_save();
+  }
+
+  void generate() override {
+    if (page_ == Page::Run || page_ == Page::Card) new_run();
+  }
+
+  bool on_event(Event e) override {
+    last_input_ = millis();
+    switch (page_) {
+      case Page::Seeding: return e != Event::Back;  // Back still leaves
+      case Page::Card:
+        if (e == Event::Click || e == Event::Generate) { new_run(); return true; }
+        return false;
+      case Page::Run:
+        if (e == Event::TurnCW || e == Event::TurnCCW) { overlay_until_ = millis() + OVERLAY_MS; return true; }
+        if (e == Event::Click && overlay_on()) { page_ = Page::Settings; sel_ = 0; editing_ = false; msg_[0] = 0; return true; }
+        return false;  // click and Generate: new run; Back: Home
+      case Page::Settings: return settings_event(e);
+    }
+    return false;
+  }
+
+  bool tick(uint32_t now) override {
+    switch (page_) {
+      case Page::Seeding: {
+        uint32_t before = seed_.percent();
+        if (seed_.run(SEED_BUDGET_MS)) { begin_run(); return true; }
+        return seed_.percent() / 20 != before / 20;  // progress screen every 20%
+      }
+      case Page::Card:
+        background();
+        if (now - card_since_ >= CARD_MS) { new_run(); return true; }
+        return false;
+      case Page::Settings:
+        background();
+        return false;
+      case Page::Run:
+        break;
+    }
+    background();
+    if (ended_ && settings().life_regen_on_loop) {  // D016 / D021: end of run
+      if (settings().life_end_stats) { page_ = Page::Card; card_since_ = now; return true; }
+      new_run();
+      return true;
+    }
+    // One generation per screen update.
+    step(geom_, g_cur, g_spare);
+    copy(geom_, g_cur, g_spare);
+    gen_++;
+    pop_ = population(geom_, g_cur);
+    if (pop_ > peak_) { peak_ = pop_; peak_gen_ = gen_; }
+    check_end();
+    return true;
+  }
+
+  void render(GFXcanvas1& c) override {
+    switch (page_) {
+      case Page::Seeding: render_seeding(c); return;
+      case Page::Card: render_card(c); return;
+      case Page::Settings: render_settings(c); return;
+      case Page::Run: break;
+    }
+    const int px = geom_.px;
+    for (int y = 0; y < geom_.h; y++)
+      for (int x = 0; x < geom_.w; x++)
+        if (cell(g_cur, x, y)) {
+          if (px == 1) c.drawPixel(geom_.ox + x, geom_.oy + y, draw::BLACK);
+          else c.fillRect(geom_.ox + x * px, geom_.oy + y * px, px, px, draw::BLACK);
+        }
+    bool ov = overlay_on();
+    if (ov || settings().life_always_count) {
+      char n[16], b[24];
+      draw::with_commas(n, sizeof n, gen_);
+      snprintf(b, sizeof b, "gen %s", n);
+      c.fillRect(0, c.height() - 30, 150, 30, draw::WHITE);
+      c.drawFastHLine(0, c.height() - 31, 150, draw::BLACK);
+      c.drawFastVLine(150, c.height() - 31, 31, draw::BLACK);
+      draw::text_at(c, b, 6, c.height() - 8, draw::FONT_SMALL);
+    }
+    if (ov) {
+      c.fillRect(c.width() - 58, c.height() - 58, 58, 58, draw::WHITE);
+      draw::gear(c, true);
     }
   }
-  void generate() override {  // T009: start a run from the prefetched TRNG grid
-    loaded_slot_ = -1;
-    runs_++;
-    new_seed_ = true;
-  }
-  void render(GFXcanvas1& c) override {
-    char buf[40];
-    draw::title(c, title());
-    draw::text_centered(c, "Life (T009 stub)", 110, draw::FONT_MED);
-    if (loaded_slot_ >= 0) snprintf(buf, sizeof buf, "slot %X", loaded_slot_);
-    else snprintf(buf, sizeof buf, "run %lu", (unsigned long)runs_);
-    draw::text_centered(c, buf, 160, draw::FONT_SMALL);
-    snprintf(buf, sizeof buf, "%u px cells, timeout %u min", settings().life_cell_px,
-             LIFE_TIMEOUT_MIN[settings().life_timeout_idx]);
-    draw::text_centered(c, buf, 200, draw::FONT_SMALL);
-  }
+
   Refresh refresh_hint() override {  // D015: full only when a new run starts
-    Refresh r = new_seed_ ? Refresh::Full : Refresh::NoFull;
-    new_seed_ = false;
+    Refresh r = full_next_ ? Refresh::Full : Refresh::NoFull;
+    full_next_ = false;
     return r;
   }
   uint32_t idle_timeout_ms() const override {
@@ -45,9 +192,202 @@ class LifeMode : public Mode {
   void request_slot(uint8_t s) { pending_slot_ = s & 0x0F; }
 
  private:
-  int pending_slot_ = -1, loaded_slot_ = -1;
-  uint32_t runs_ = 0;
-  bool new_seed_ = false;
+  enum class Page : uint8_t { Seeding, Run, Card, Settings };
+
+  bool overlay_on() const { return overlay_until_ && (int32_t)(millis() - overlay_until_) < 0; }
+
+  // Background work between screen updates: look-ahead, then the next grid.
+  void background() {
+    finder_.run(LOOK_BUDGET_MS);
+    if (next_.active() && !next_.done()) next_.run(FILL_BUDGET_MS);
+  }
+
+  void check_end() {
+    if (ended_ || finder_.state() != LoopFinder::State::Found) return;
+    if (gen_ >= finder_.mu()) ended_ = true;
+  }
+
+  // Start a run from the prefetched grid if it is ready, else draw one now (with a
+  // progress screen for the big sizes).
+  void new_run() {
+    geom_ = geom_for(settings().life_cell_px);
+    if (next_.done() && next_geom_px_ == geom_.px) {
+      copy(geom_, g_start, g_next);
+      next_.cancel();
+      next_saved_ = false;
+      begin_run();
+      return;
+    }
+    next_.cancel();
+    seed_.begin(geom_, &g_start);
+    page_ = Page::Seeding;
+    if (seed_.run(SEED_BUDGET_MS)) begin_run();
+  }
+
+  void begin_run() {
+    seed_.cancel();
+    copy(geom_, g_cur, g_start);
+    gen_ = 0;
+    pop_ = peak_ = population(geom_, g_cur);
+    peak_gen_ = 0;
+    id_ = id_hash(geom_, g_start);
+    ended_ = false;
+    finder_.begin(geom_, &g_start);
+    if (!next_.done() || next_geom_px_ != geom_.px) {  // D020: prefetch the next one now
+      next_.begin(geom_, &g_next);
+      next_geom_px_ = geom_.px;
+      next_saved_ = false;
+    }
+    page_ = Page::Run;
+    full_next_ = true;
+  }
+
+  bool start_from_slot(int slot) {
+    int px = grid_load(slot, &g_start);
+    if (!px) return false;
+    settings().life_cell_px = px;  // the slot carries its own cell size (D019)
+    geom_ = geom_for(px);
+    begin_run();
+    return true;
+  }
+
+  void restore_next() {
+    Grid* tmp = &g_next;
+    int px = grid_load(-1, tmp);
+    if (!px) return;
+    char p[20];
+    slot_path(p, sizeof p, -1);
+    LittleFS.remove(p);  // a random grid is used once, never replayed by accident
+    if (px != geom_.px) return;
+    next_.mark_done(geom_for(px), &g_next);
+    next_geom_px_ = px;
+    next_saved_ = false;
+  }
+
+  bool settings_event(Event e) {
+    Settings& s = settings();
+    const bool turn = e == Event::TurnCW || e == Event::TurnCCW;
+    const int d = e == Event::TurnCW ? 1 : -1;
+    if (editing_) {
+      if (turn) {
+        if (sel_ == L_SIZE) {
+          int i = 0;
+          while (i < 4 && SIZES[i] != s.life_cell_px) i++;
+          i += d;
+          if (i >= 0 && i < 5) s.life_cell_px = SIZES[i];
+        } else if (sel_ == L_TIMEOUT) {
+          int v = s.life_timeout_idx + d;
+          if (v >= 0 && v < (int)(sizeof LIFE_TIMEOUT_MIN / sizeof LIFE_TIMEOUT_MIN[0])) s.life_timeout_idx = v;
+        } else {
+          slot_ = (slot_ + d + 16) % 16;
+        }
+      } else if (e == Event::Click) {
+        editing_ = false;
+        if (sel_ == L_SAVE) {
+          snprintf(msg_, sizeof msg_, grid_save(slot_, geom_, g_start) ? "Saved this run's start to slot %X"
+                                                                       : "Could not save slot %X", slot_);
+        } else if (sel_ == L_LOAD) {
+          if (start_from_slot(slot_)) return true;
+          snprintf(msg_, sizeof msg_, "Slot %X is empty", slot_);
+        }
+      } else if (e == Event::Back) {
+        editing_ = false;
+      }
+      return true;
+    }
+    if (turn) {
+      int v = sel_ + d;
+      if (v >= 0 && v < L_COUNT_ITEMS) sel_ = v;
+      msg_[0] = 0;
+    } else if (e == Event::Click) {
+      switch (sel_) {
+        case L_REGEN: s.life_regen_on_loop = !s.life_regen_on_loop; break;
+        case L_COUNT: s.life_always_count = !s.life_always_count; break;
+        case L_STATS: s.life_end_stats = !s.life_end_stats; break;
+        default: editing_ = true; break;
+      }
+    } else if (e == Event::Back) {
+      settings_save();
+      if (geom_for(s.life_cell_px).px != geom_.px) new_run();  // new size: new run
+      else { page_ = Page::Run; full_next_ = true; }
+      overlay_until_ = 0;
+    }
+    return true;  // Generate does nothing on the settings page
+  }
+
+  void render_settings(GFXcanvas1& c) {
+    const Settings& s = settings();
+    static char lines[L_COUNT_ITEMS][40];
+    const char* l = editing_ ? "< " : "";
+    const char* r = editing_ ? " >" : "";
+    uint16_t t = LIFE_TIMEOUT_MIN[s.life_timeout_idx];
+    char tv[12];
+    if (t >= 60) snprintf(tv, sizeof tv, "%u h", t / 60); else snprintf(tv, sizeof tv, "%u min", t);
+    snprintf(lines[L_SIZE], 40, "Cell size: %s%u px%s", sel_ == L_SIZE ? l : "", s.life_cell_px, sel_ == L_SIZE ? r : "");
+    snprintf(lines[L_TIMEOUT], 40, "Standby after: %s%s%s", sel_ == L_TIMEOUT ? l : "", tv, sel_ == L_TIMEOUT ? r : "");
+    snprintf(lines[L_REGEN], 40, "New run at end: %s", s.life_regen_on_loop ? "on" : "off");
+    snprintf(lines[L_COUNT], 40, "Always show gen: %s", s.life_always_count ? "on" : "off");
+    snprintf(lines[L_STATS], 40, "End-of-run stats: %s", s.life_end_stats ? "on" : "off");
+    snprintf(lines[L_SAVE], 40, "Save start to slot %s%X%s", sel_ == L_SAVE ? l : "", slot_, sel_ == L_SAVE ? r : "");
+    int lp = sel_ == L_LOAD ? grid_load(slot_, nullptr) : -1;
+    if (lp > 0) snprintf(lines[L_LOAD], 40, "Load slot %s%X%s (%d px)", sel_ == L_LOAD ? l : "", slot_, sel_ == L_LOAD ? r : "", lp);
+    else if (lp == 0) snprintf(lines[L_LOAD], 40, "Load slot %s%X%s (empty)", l, slot_, r);
+    else snprintf(lines[L_LOAD], 40, "Load slot");
+    const char* items[L_COUNT_ITEMS];
+    for (uint8_t i = 0; i < L_COUNT_ITEMS; i++) items[i] = lines[i];
+    draw::title(c, "Life settings");
+    draw::menu(c, items, L_COUNT_ITEMS, sel_, 50);
+    if (msg_[0]) draw::text_centered(c, msg_, 296, draw::FONT_SMALL);
+  }
+
+  void render_seeding(GFXcanvas1& c) {
+    char n[16], b[48];
+    draw::title(c, "Game of Life");
+    draw::with_commas(n, sizeof n, (uint32_t)geom_.w * geom_.h);
+    snprintf(b, sizeof b, "Drawing %s random cells", n);
+    draw::text_centered(c, b, 130, draw::FONT_SMALL);
+    draw::text_centered(c, "from the hardware TRNG", 160, draw::FONT_SMALL);
+    const int16_t x = 60, y = 190, w = 280, h = 24;
+    c.drawRect(x, y, w, h, draw::BLACK);
+    c.fillRect(x + 3, y + 3, (w - 6) * (int)seed_.percent() / 100, h - 6, draw::BLACK);
+  }
+
+  void render_card(GFXcanvas1& c) {
+    char a[16], b[16], line[48];
+    draw::title(c, "Run over");
+    const uint32_t mu = finder_.mu(), lam = finder_.lambda();
+    if (pop_ == 0) { draw::with_commas(a, sizeof a, mu); snprintf(line, sizeof line, "Died out at gen %s", a); }
+    else if (lam == 1) { draw::with_commas(a, sizeof a, mu); snprintf(line, sizeof line, "Still life from gen %s", a); }
+    else {
+      draw::with_commas(a, sizeof a, mu);
+      draw::with_commas(b, sizeof b, lam);
+      snprintf(line, sizeof line, "Repeats every %s from gen %s", b, a);
+    }
+    draw::text_at(c, line, 14, 82, draw::FONT_SMALL);
+    draw::with_commas(a, sizeof a, peak_);
+    draw::with_commas(b, sizeof b, peak_gen_);
+    snprintf(line, sizeof line, "Peak population %s (gen %s)", a, b);
+    draw::text_at(c, line, 14, 116, draw::FONT_SMALL);
+    draw::with_commas(a, sizeof a, pop_);
+    snprintf(line, sizeof line, "Final population %s", a);
+    draw::text_at(c, line, 14, 150, draw::FONT_SMALL);
+    snprintf(line, sizeof line, "RNG Seed %08lX, %d px cells", (unsigned long)id_, geom_.px);
+    draw::text_at(c, line, 14, 184, draw::FONT_SMALL);
+    draw::text_centered(c, "click or Generate: new run", 270, draw::FONT_SMALL);
+  }
+
+  Geom geom_ = geom_for(4);
+  Page page_ = Page::Run;
+  Filler seed_, next_;
+  int next_geom_px_ = 0;
+  bool next_saved_ = false;
+  LoopFinder finder_;
+  uint32_t gen_ = 0, pop_ = 0, peak_ = 0, peak_gen_ = 0, id_ = 0;
+  uint32_t overlay_until_ = 0, last_input_ = 0, card_since_ = 0;
+  bool ended_ = false, full_next_ = false, editing_ = false;
+  int pending_slot_ = -1;
+  uint8_t sel_ = 0, slot_ = 0;
+  char msg_[48] = "";
 };
 
 LifeMode instance;

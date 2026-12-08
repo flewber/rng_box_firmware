@@ -25,9 +25,10 @@ void die(GFXcanvas1& c, int16_t x, int16_t y, int16_t size, uint8_t value);
 // and white only, and hollow vs solid tells the colours apart.
 void suit(GFXcanvas1& c, int16_t cx, int16_t cy, int16_t s, uint8_t suit);
 // Seven-segment text (clock faces): 0-9, A-F (a-f), '-', ' ', ':'. Top-left at (x, y),
-// digit height h. Returns the width drawn; seg_width() measures without drawing.
-int16_t seg_text(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t h);
-int16_t seg_width(const char* s, int16_t h);
+// digit height h, digit width wf x h (0.5 = normal, smaller = condensed). Returns the width
+// drawn; seg_width() measures without drawing.
+int16_t seg_text(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t h, float wf = 0.5f);
+int16_t seg_width(const char* s, int16_t h, float wf = 0.5f);
 // 1234567 -> "1,234,567"
 void with_commas(char* out, size_t n, uint32_t v);
 void arrow_up(GFXcanvas1& c, int16_t cx, int16_t tip_y);
