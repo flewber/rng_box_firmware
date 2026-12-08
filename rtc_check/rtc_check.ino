@@ -1,4 +1,5 @@
-// RNG box T003 bench tool: DS3231 check over I2C1 (SDA GP6, SCL GP7).
+// RNG box T003 bench tool: DS3231 check over I2C1 (carrier, D024: SDA GP14, SCL GP15;
+// -DRNG_BENCH: old breadboard SDA GP6, SCL GP7).
 // Scans the bus, reports the oscillator-stop flag, prints time and temperature every
 // second, and the alarm flag. Serial commands (newline terminated):
 //   S<unix seconds>  set the time (UTC) and clear the oscillator-stop flag
@@ -9,7 +10,11 @@
 #include <Wire.h>
 #include <time.h>
 
+#ifndef RNG_BENCH
+constexpr int PIN_SDA = 14, PIN_SCL = 15, PIN_SQW_PROBE = 16;  // GP16 is unused on the carrier
+#else
 constexpr int PIN_SDA = 6, PIN_SCL = 7, PIN_SQW_PROBE = 16;
+#endif
 constexpr uint8_t RTC = 0x68;
 bool autoClear = true;
 

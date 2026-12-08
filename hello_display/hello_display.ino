@@ -7,9 +7,14 @@
 #include <Fonts/FreeMonoBold12pt7b.h>
 #include <trng.h>  // direct TRNG driver, D018
 
-// Pins: context/integration-plan.md in rng_box_planning.
+// Pins: carrier perfboard, D024 in rng_box_planning. Define RNG_BENCH for the old breadboard.
+#ifndef RNG_BENCH
+constexpr int PIN_CS = 1, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 0;
+constexpr int PIN_SCK = 2, PIN_MOSI = 3;
+#else
 constexpr int PIN_CS = 17, PIN_DC = 20, PIN_RST = 21, PIN_BUSY = 22;
 constexpr int PIN_SCK = 18, PIN_MOSI = 19;
+#endif
 
 GxEPD2_BW<GxEPD2_420_GDEY042T81, GxEPD2_420_GDEY042T81::HEIGHT>
   display(GxEPD2_420_GDEY042T81(PIN_CS, PIN_DC, PIN_RST, PIN_BUSY));
