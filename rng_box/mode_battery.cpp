@@ -7,8 +7,8 @@
 //   3. Unplug USB: discharge again from full under the same load until the cutoff.
 // Extra load (optional): with the RTC module unplugged, GP14 (its SDA pin) drives a
 // transistor and resistors on the RTC header's 3V3 and GND, high while discharging. Used
-// only when no RTC answers, so it never fights the I2C bus; times are then seconds since
-// boot. Base or gate needs a 10k pull-down so the load is off while the Pico is not driving.
+// only when no RTC answers and GP14 reads low against the internal pull-up (the board's
+// 10k pull-down), so it never fights the I2C bus; times are then seconds since boot. Base or gate needs a 10k pull-down so the load is off while the Pico is not driving.
 // Each record also holds GP27 and GP28 (SHIM pin 34) to check whether either follows the
 // battery (Q8), VBUS, and the chip temperature. The test state is in flash too, so a
 // brownout or a reboot picks it up again: the box opens this page at boot.
@@ -106,7 +106,15 @@ class BatteryMode : public Mode {
     pinMode(PIN_LED, OUTPUT);
     if (!g_ext) {
       int64_t t;
-      g_ext = !rtc_read_unix(t);  // checked once: after this GP14 is a plain output
+      // Which board is in the RTC header? RTC: answers on I2C. Load board: no answer, and
+      // its 10k pull-down holds GP14 low against the internal pull-up (~50k). Nothing
+      // fitted: no answer, GP14 reads high. Drive GP14 only for a positively seen load board.
+      if (!rtc_read_unix(t)) {
+        pinMode(PIN_EXT_LOAD, INPUT_PULLUP);
+        delay(2);
+        g_ext = digitalRead(PIN_EXT_LOAD) == LOW;
+        if (!g_ext) Serial.println("[bat] no RTC and no load board (GP14 reads high)");
+      }
       if (g_ext) {
         pinMode(PIN_EXT_LOAD, OUTPUT);
         digitalWrite(PIN_EXT_LOAD, LOW);
@@ -395,4 +403,13 @@ void battery_burn_loop1() {
     h = (h ^ i) * 16777619u;
     acc = acc * 1.0000001f + (float)(h & 0xFF) * 1e-6f;
   }
+}
+
+// Bench check over USB serial ("L"): toggles the extra load, only if a load board was
+// detected (the battery test page must have been opened once since boot).
+void battery_ext_toggle() {
+  if (!g_ext) { Serial.println("[bat] L: no load board detected (open Battery test first)"); return; }
+  bool on = !digitalRead(PIN_EXT_LOAD);
+  digitalWrite(PIN_EXT_LOAD, on);
+  Serial.printf("[bat] L: GP14 load %s, VSYS %u mV\n", on ? "ON" : "off", adc_mv(cfg::PIN_VSYS_ADC, 3.0f));
 }

@@ -333,6 +333,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //   r l k h b g inject dial right (CW), left (CCW), click, hold, Back, Generate (in standby:
 //               wake)
 //   B           dump the battery test log as CSV (T026, tools/battery_log.py)
+//   L           toggle the battery test's GP14 load board (bench check)
 static Event serial_debug() {
   while (Serial.available()) {
     char ch = Serial.read();
@@ -344,6 +345,7 @@ static Event serial_debug() {
       case 'b': return Event::Back;
       case 'g': return Event::Generate;
       case 'B': battery_dump(Serial); break;
+      case 'L': battery_ext_toggle(); break;
       case 's': {
         const uint8_t* buf = display_shown_canvas().getBuffer();
         const int row = 400 / 8;

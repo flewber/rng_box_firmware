@@ -52,7 +52,8 @@ inline bool is_settings_mode(ModeId m) { return m == ModeId::Battery || m == Mod
 // Battery test (T026): a test is running (it resumes at boot); "B" serial dump of its log.
 bool battery_test_active();
 void battery_dump(Print& out);
-void battery_burn_loop1();  // core 1 load while the test discharges
+void battery_burn_loop1();
+void battery_ext_toggle();  // serial "L": bench check of the GP14 load board  // core 1 load while the test discharges
 // Standby clock face for one minute (D006 option b). Must be a pure function of the
 // minute, the settings and battery_low: it is re-rendered after a cold boot to restore
 // the old-frame RAM for the next partial refresh (T002).
