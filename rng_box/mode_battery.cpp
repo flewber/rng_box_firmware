@@ -10,8 +10,10 @@
 // only when no RTC answers and GP14 reads low against the internal pull-up (the board's
 // 10k pull-down), so it never fights the I2C bus; times are then seconds since boot. Base or gate needs a 10k pull-down so the load is off while the Pico is not driving.
 // Each record also holds GP27 and GP28 (SHIM pin 34) to check whether either follows the
-// battery (Q8), VBUS, and the chip temperature. The test state is in flash too, so a
-// brownout or a reboot picks it up again: the box opens this page at boot.
+// battery (Q8), VBUS, and the chip temperature. For run 1, GP27 has a 100k/100k divider
+// from the pack, so it reads half the battery voltage even on USB. The test state is in
+// flash too, so a brownout or a reboot picks it up again: the box opens this page at boot
+// when no RTC answers (load board fitted); with the RTC fitted it waits for this page.
 // Over USB serial, "B" dumps the log as CSV (tools/battery_log.py). Nothing else is ever
 // sent anywhere.
 #include <LittleFS.h>
@@ -29,6 +31,7 @@ constexpr uint32_t STATE_MAGIC = 0xBA77E501;
 constexpr uint16_t CUTOFF_MV = 3000;   // stop well before the pack's own protection
 constexpr uint8_t CUTOFF_SAMPLES = 3;  // in a row, so one dip does not end the run
 constexpr uint32_t SAMPLE_MS = 60000;
+constexpr uint32_t RTC_EPOCH_MIN = 1000000000u;  // below this a time is seconds since boot
 constexpr uint32_t CHARGE_REDRAW_MS = 10UL * 60000;  // screen updates while charging
 // PIN_LED (GP25, the Pico 2 onboard LED, from the core): part of the load, and a sign it runs.
 constexpr int PIN_GP27 = 27, PIN_GP28 = 28;
@@ -120,6 +123,14 @@ class BatteryMode : public Mode {
         digitalWrite(PIN_EXT_LOAD, LOW);
         Serial.println("[bat] no RTC: GP14 drives the extra load, times are seconds since boot");
       }
+    }
+    // The clock changed since the step started (RTC swapped for the load board or back):
+    // restart the step's clock so the elapsed time on screen stays sensible.
+    uint32_t now = now_unix();
+    if (active() && (st_.phase_start >= RTC_EPOCH_MIN) != (now >= RTC_EPOCH_MIN)) {
+      st_.phase_start = now;
+      save_state();
+      Serial.println("[bat] clock source changed: step time restarts");
     }
     full_next_ = true;
   }

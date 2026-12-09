@@ -311,9 +311,13 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
   rtc_ok = rtc_ok_;
   restore_panel(tag);
   // A battery test (T026) was running when the board last stopped (often a brownout): go
-  // straight back to it. Checked before the alarm: without the latch the board stays
-  // powered, so the minute alarm flag can be set at any boot.
-  if (battery_test_active()) {
+  // straight back to it, but only when no RTC answers, which means the load board (or
+  // nothing) is in the RTC header. With the RTC fitted the box boots as usual and the test
+  // waits for Settings > Battery test. Checked before the alarm: without the latch the
+  // board stays powered, so the minute alarm flag can be set at any boot.
+  bool bat = battery_test_active();
+  if (bat && rtc_ok) Serial.println("[ui] battery test paused (RTC fitted): Settings > Battery test goes on");
+  if (bat && !rtc_ok) {
     Serial.println("[ui] battery test running: resuming");
     if (rtc_ok) rtc_set_minute_alarm(false);
     wake(WakeSource::PowerOn);

@@ -4,6 +4,7 @@
 usage: tools/battery_log.py <port> <out_prefix>
 Writes <out_prefix>.csv (the raw log plus hours since the phase started) and
 <out_prefix>.svg (VSYS against hours for each step, with GP28 and GP27 for Q8).
+Run 1 has a 100k/100k divider from the pack on GP27: battery voltage = 2 x gp27_mv.
 Standard library only. The box sends nothing unless asked: this sends "B" once.
 """
 import os, sys, time, termios, select, fcntl, struct
@@ -27,12 +28,18 @@ for ln in lines[2:]:
     if ln.count(',') == len(hdr) - 1: rows.append(dict(zip(hdr, ln.split(','))))
 print(len(rows), 'records')
 
-# hours since the start of each phase
-start = {}
+# hours since the start of each phase. Times are RTC seconds or, with the load board in
+# the RTC header, seconds since boot, so the clock can jump back or forward: a step that is
+# negative or over 6 h counts as one sample period (60 s).
+hours, last = {}, {}
 for r in rows:
-    p = r['phase']
-    if p not in start or int(r['flags']) & 4: start[p] = int(r['unix'])
-    r['hours'] = f"{(int(r['unix']) - start[p]) / 3600:.4f}"
+    p, t = r['phase'], int(r['unix'])
+    if p not in hours or int(r['flags']) & 4: hours[p] = 0.0
+    else:
+        dt = t - last[p]
+        hours[p] += (dt if 0 <= dt <= 6 * 3600 else 60) / 3600
+    last[p] = t
+    r['hours'] = f"{hours[p]:.4f}"
 with open(prefix + '.csv', 'w') as f:
     f.write(','.join(hdr + ['hours']) + '\n')
     for r in rows: f.write(','.join(r[k] for k in hdr + ['hours']) + '\n')
@@ -57,11 +64,11 @@ for k, ph in enumerate(['1', '2', '3']):
     for t in range(0, 6):
         h = hmax * t / 5
         out.append(f'<text x="{sx(h):.1f}" y="{y0 + H - 12}" text-anchor="middle">{h:.1f} h</text>')
-    for key, col in [('vsys_mv', '#1f5fbf'), ('gp28_mv', '#c0392b'), ('gp27_mv', '#999')]:
-        d = ' '.join(f'{sx(float(r["hours"])):.1f},{sy(int(r[key])):.1f}' for r in pts)
+    for key, col, k2 in [('vsys_mv', '#1f5fbf', 1), ('gp28_mv', '#c0392b', 1), ('gp27_mv', '#2e8b57', 2)]:
+        d = ' '.join(f'{sx(float(r["hours"])):.1f},{sy(k2 * int(r[key])):.1f}' for r in pts)
         out.append(f'<polyline points="{d}" fill="none" stroke="{col}" stroke-width="1.5"/>')
     out.append(f'<text x="{W - M}" y="{y0 + 18}" text-anchor="end"><tspan fill="#1f5fbf">VSYS</tspan>  '
-               f'<tspan fill="#c0392b">GP28</tspan>  <tspan fill="#999">GP27</tspan></text>')
+               f'<tspan fill="#c0392b">GP28</tspan>  <tspan fill="#2e8b57">pack (2 x GP27)</tspan></text>')
 out.append('</svg>')
 open(prefix + '.svg', 'w').write('\n'.join(out))
 print('wrote', prefix + '.csv', prefix + '.svg')
