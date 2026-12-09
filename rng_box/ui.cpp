@@ -381,9 +381,12 @@ void ui_loop() {
     return;
   }
   uint32_t now = millis();
-  Event e = input_poll(now);
-  if (e == Event::None) e = serial_debug();
-  if (e != Event::None) {
+  // 0.6.0: apply every input that arrived during the last refresh before drawing again,
+  // so a quick dial spin or a tap during a refresh lands on the next frame (input.cpp).
+  for (int i = 0; i < 16; i++) {
+    Event e = input_poll(now);
+    if (e == Event::None) e = serial_debug();
+    if (e == Event::None) break;
     last_input_ms = now;
     handle(e);
     // Debug trace over USB serial (nothing is sent anywhere else).

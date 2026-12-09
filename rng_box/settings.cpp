@@ -48,6 +48,9 @@ void sanitize(Settings& s) {
   if (!(px == 1 || px == 2 || px == 4 || px == 8 || px == 16)) s.life_cell_px = d.life_cell_px;
   if (s.life_timeout_idx >= sizeof LIFE_TIMEOUT_MIN / sizeof LIFE_TIMEOUT_MIN[0])
     s.life_timeout_idx = d.life_timeout_idx;
+  if (s.life_dead_edges > 1) s.life_dead_edges = d.life_dead_edges;
+  if (s.life_flip_idx >= sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])
+    s.life_flip_idx = d.life_flip_idx;
 }
 }  // namespace
 
@@ -69,6 +72,8 @@ void settings_defaults(Settings& s) {
   s.life_regen_on_loop = 1;
   s.life_always_count = 0;
   s.life_end_stats = 0;
+  s.life_dead_edges = 0;               // borders loop, as before 0.6.0
+  s.life_flip_idx = 0;                 // off
   s.unlocked_mask = 0;                 // T018, Q15
 }
 

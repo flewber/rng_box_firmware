@@ -1,4 +1,4 @@
-// Game of Life engine (T009): bit-packed toroidal grids, one generation step, and the
+// Game of Life engine (T009): bit-packed grids (toroidal, or dead cells past the edges), one generation step, and the
 // pieces the mode needs: population, an ID hash, filling a grid from the TRNG a little at
 // a time (D019, D020), and Brent's cycle detection on a look-ahead copy (D021).
 #pragma once
@@ -12,8 +12,9 @@ struct Grid { uint32_t r[MAX_H][MAX_WPR]; };  // bits beyond the width are alway
 
 struct Geom {
   int px, w, h, wpr, ox, oy;  // cell size, cells across and down, words per row, pixel offsets
+  bool wrap;                  // true: edges loop round (torus); false: cells past the edge are dead
 };
-Geom geom_for(int px);  // px in {1, 2, 4, 8, 16}; borders split evenly (D017)
+Geom geom_for(int px, bool wrap = true);  // px in {1, 2, 4, 8, 16}; borders split evenly (D017)
 
 void clear(const Geom& g, Grid& a);
 void copy(const Geom& g, Grid& dst, const Grid& src);
@@ -22,6 +23,7 @@ void step(const Geom& g, const Grid& src, Grid& dst);
 uint32_t population(const Geom& g, const Grid& a);
 uint32_t id_hash(const Geom& g, const Grid& a);  // FNV-1a over the cells and the size
 inline bool cell(const Grid& a, int x, int y) { return a.r[y][x >> 5] >> (x & 31) & 1; }
+inline void flip(Grid& a, int x, int y) { a.r[y][x >> 5] ^= 1u << (x & 31); }
 
 // Fills a grid with TRNG bits (50% density, one bit per cell), spread over many calls.
 class Filler {

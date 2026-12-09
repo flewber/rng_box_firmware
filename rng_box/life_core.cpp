@@ -6,10 +6,11 @@
 namespace life {
 static Grid look_a, look_b, look_c;  // Brent's tortoise, hare and scratch
 
-Geom geom_for(int px) {
+Geom geom_for(int px, bool wrap) {
   if (px != 1 && px != 2 && px != 8 && px != 16) px = 4;
   Geom g;
   g.px = px;
+  g.wrap = wrap;
   g.w = MAX_W / px;
   g.h = MAX_H / px;
   g.wpr = (g.w + 31) / 32;
@@ -39,16 +40,20 @@ static void unpack(const Geom& g, const uint32_t* row, uint8_t* out) {
 void step(const Geom& g, const Grid& src, Grid& dst) {
   static uint8_t buf[3][MAX_W], cs[MAX_W];
   uint8_t *up = buf[0], *mid = buf[1], *dn = buf[2];
-  unpack(g, src.r[g.h - 1], up);
+  if (g.wrap) unpack(g, src.r[g.h - 1], up);
+  else memset(up, 0, g.w);  // dead row above the top edge
   unpack(g, src.r[0], mid);
   for (int y = 0; y < g.h; y++) {
-    unpack(g, src.r[(y + 1) % g.h], dn);
+    if (y + 1 < g.h) unpack(g, src.r[y + 1], dn);
+    else if (g.wrap) unpack(g, src.r[0], dn);
+    else memset(dn, 0, g.w);  // dead row below the bottom edge
     for (int x = 0; x < g.w; x++) cs[x] = up[x] + mid[x] + dn[x];
     uint32_t* out = dst.r[y];
     memset(out, 0, g.wpr * 4);
     for (int x = 0; x < g.w; x++) {
-      int l = x ? x - 1 : g.w - 1, r = x + 1 < g.w ? x + 1 : 0;
-      int n = cs[l] + cs[x] + cs[r] - mid[x];
+      int n = cs[x] - mid[x];
+      if (x) n += cs[x - 1]; else if (g.wrap) n += cs[g.w - 1];
+      if (x + 1 < g.w) n += cs[x + 1]; else if (g.wrap) n += cs[0];
       if (n == 3 || (n == 2 && mid[x])) out[x >> 5] |= 1u << (x & 31);
     }
     uint8_t* t = up; up = mid; mid = dn; dn = t;
@@ -66,6 +71,7 @@ uint32_t id_hash(const Geom& g, const Grid& a) {
   uint32_t h = 2166136261u;
   auto mix = [&](uint8_t b) { h = (h ^ b) * 16777619u; };
   mix((uint8_t)g.px);
+  if (!g.wrap) mix(0xED);  // dead edges: a different run, so a different ID
   for (int y = 0; y < g.h; y++)
     for (int i = 0; i < g.wpr; i++)
       for (int k = 0; k < 4; k++) mix((uint8_t)(a.r[y][i] >> (8 * k)));

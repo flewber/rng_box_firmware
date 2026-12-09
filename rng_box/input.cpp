@@ -1,5 +1,14 @@
 #include "input.h"
+#include <hardware/sync.h>
+#include <pico/time.h>
 #include "config.h"
+
+// 0.6.0: the buttons and the dial are serviced from a 2 ms repeating timer interrupt, not
+// from ui_loop. ui_loop blocks for about 0.6 s per e-paper refresh (plus the Life
+// background work), so polling there missed quick taps and turned a fast dial spin into
+// one step per refresh. Now every press and every detent is queued as it happens, and
+// ui_loop drains the whole queue before it draws. The queue is shared with the timer
+// IRQ, so the main-loop side touches it only with interrupts off.
 
 namespace {
 struct Button {
@@ -17,11 +26,13 @@ uint8_t held_at_boot = 0;
 volatile int32_t enc_count = 0;
 volatile uint8_t enc_state = 0;
 
-Event queue[8];
-uint8_t q_head = 0, q_len = 0;
+constexpr uint8_t QN = 16;
+Event queue[QN];
+volatile uint8_t q_head = 0, q_len = 0;
+repeating_timer_t poll_timer;
 
-void push(Event e) {
-  if (q_len < sizeof queue / sizeof queue[0]) queue[(q_head + q_len++) % 8] = e;
+void push(Event e) {  // timer IRQ only
+  if (q_len < QN) queue[(q_head + q_len++) % QN] = e;
 }
 
 // Gray-code transition table: index = previous AB << 2 | current AB.
@@ -53,6 +64,23 @@ void update(Button& b, uint32_t now) {
     push(Event::Hold);
   }
 }
+// Every 2 ms: debounce the buttons, and turn whole dial detents into turn events.
+bool poll_cb(repeating_timer_t*) {
+  uint32_t now = millis();
+  for (auto& b : buttons) update(b, now);
+  // enc_count is written by the pin ISRs; read and adjust it with interrupts off.
+  uint32_t irq = save_and_disable_interrupts();
+  int32_t c = enc_count;
+  int n = c / cfg::ENC_STEPS_PER_DETENT;  // whole detents, either sign
+  enc_count = c - n * cfg::ENC_STEPS_PER_DETENT;
+  restore_interrupts(irq);
+  // Direction: cfg::ENC_CW_IS_NEGATIVE (measured on the carrier).
+  const Event up = cfg::ENC_CW_IS_NEGATIVE ? Event::TurnCCW : Event::TurnCW;
+  const Event down = cfg::ENC_CW_IS_NEGATIVE ? Event::TurnCW : Event::TurnCCW;
+  for (; n > 0; n--) push(up);
+  for (; n < 0; n++) push(down);
+  return true;  // keep repeating
+}
 }  // namespace
 
 void input_begin() {
@@ -70,6 +98,7 @@ void input_begin() {
   enc_state = (digitalRead(cfg::PIN_ENC_A) << 1) | digitalRead(cfg::PIN_ENC_B);
   attachInterrupt(digitalPinToInterrupt(cfg::PIN_ENC_A), enc_isr, CHANGE);
   attachInterrupt(digitalPinToInterrupt(cfg::PIN_ENC_B), enc_isr, CHANGE);
+  add_repeating_timer_ms(-2, poll_cb, nullptr, &poll_timer);  // negative: 2 ms start to start
 }
 
 uint8_t input_held_at_boot() { return held_at_boot; }
@@ -88,6 +117,7 @@ WakeSource input_wake_from(uint8_t m) {
 }
 
 void input_suppress_held() {
+  noInterrupts();
   uint32_t now = millis();
   for (auto& b : buttons) {
     if (digitalRead(b.pin) == LOW) {
@@ -95,30 +125,25 @@ void input_suppress_held() {
       b.t_raw = b.t_down = now;
     }
   }
+  q_len = 0;  // the timer may already have queued the wake press itself
+  interrupts();
 }
 
 void input_flush() {
-  q_len = 0;
   noInterrupts();
+  q_len = 0;
   enc_count = 0;
   interrupts();
 }
 
-Event input_poll(uint32_t now) {
-  for (auto& b : buttons) update(b, now);
+Event input_poll(uint32_t) {
   noInterrupts();
-  int32_t c = enc_count;
-  if (c >= cfg::ENC_STEPS_PER_DETENT) enc_count -= cfg::ENC_STEPS_PER_DETENT;
-  else if (c <= -cfg::ENC_STEPS_PER_DETENT) enc_count += cfg::ENC_STEPS_PER_DETENT;
+  Event e = Event::None;
+  if (q_len) {
+    e = queue[q_head];
+    q_head = (q_head + 1) % QN;
+    q_len--;
+  }
   interrupts();
-  // Direction: cfg::ENC_CW_IS_NEGATIVE (measured on the carrier).
-  const Event up = cfg::ENC_CW_IS_NEGATIVE ? Event::TurnCCW : Event::TurnCW;
-  const Event down = cfg::ENC_CW_IS_NEGATIVE ? Event::TurnCW : Event::TurnCCW;
-  if (c >= cfg::ENC_STEPS_PER_DETENT) push(up);
-  else if (c <= -cfg::ENC_STEPS_PER_DETENT) push(down);
-  if (!q_len) return Event::None;
-  Event e = queue[q_head];
-  q_head = (q_head + 1) % 8;
-  q_len--;
   return e;
 }

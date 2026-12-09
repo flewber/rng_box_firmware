@@ -1,5 +1,6 @@
-// Dial, Back and Generate inputs. MINIMAL STAND-IN for T006: polled debounce for the
-// buttons, a pin-change interrupt quadrature decoder for the dial. T006 replaces the
+// Dial, Back and Generate inputs. MINIMAL STAND-IN for T006: debounce for the buttons
+// polled from a 2 ms timer interrupt, a pin-change interrupt quadrature decoder for the
+// dial; both feed a 16-event queue. T006 replaces the
 // internals (detent rest state, PIO or table decoder, tuned timings) behind this API.
 #pragma once
 #include <Arduino.h>
@@ -20,4 +21,4 @@ WakeSource input_wake_from(uint8_t buttons);  // priority Generate, Dial, Back
 // are down now until they are released (no Click or Back event from the wake press).
 void input_suppress_held();
 void input_flush();             // drop queued events and partial dial steps
-Event input_poll(uint32_t now_ms);
+Event input_poll(uint32_t now_ms);  // next queued event, or None (now_ms unused since 0.6.0)
