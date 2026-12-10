@@ -2,8 +2,9 @@
 // table (T011). Settings > Battery test. While this page is open it samples once a minute
 // to LittleFS, whatever the state:
 //   Charging    VSYS at or above 4.30 V: USB powers the box (the pack tops out at 4.2 V).
-//   Discharging otherwise: the box runs on the pack, under a fixed load (both cores busy,
-//               onboard LED on, plus the power sink board if it is fitted).
+//   Discharging otherwise: the box runs on the pack. With the power sink fitted it runs
+//               under a fixed load (sink on, both cores busy, onboard LED on). With the
+//               RTC fitted (or nothing) there is no extra load: the box's own draw.
 // Vbat: a 100k/100k divider from the pack + to GP27 (Pico pin 32), so the pack can be read
 // on USB too (VSYS is then the USB voltage). Vbat = 2 x the pin voltage.
 // Expansion slot (the RTC header): RTC = answers on I2C. Power sink = no answer, and its
@@ -167,7 +168,7 @@ class BatteryMode : public Mode {
       due = true;
       redraw = true;
     }
-    set_load(state_ == DISCHARGING && !cut_);
+    set_load(state_ == DISCHARGING && !cut_ && g_slot == Slot::Sink);
     if (due) {
       if (state_ == DISCHARGING && !cut_) {
         low_count_ = vsys_ < CUTOFF_MV ? low_count_ + 1 : 0;
