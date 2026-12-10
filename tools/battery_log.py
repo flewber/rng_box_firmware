@@ -2,9 +2,11 @@
 """Fetch the battery test log (T026) from rng_box over USB serial and plot it.
 
 usage: tools/battery_log.py <port> <out_prefix>
-Writes <out_prefix>.csv (the raw log plus hours since the phase started) and
-<out_prefix>.svg (VSYS against hours for each step, with GP28 and GP27 for Q8).
-Run 1 has a 100k/100k divider from the pack on GP27: battery voltage = 2 x gp27_mv.
+Writes <out_prefix>.csv (the raw log plus hours since the log started and since the
+current state started) and <out_prefix>.svg: Vbat and VSYS against time, charging
+spans shaded, and below it each discharge and each charge as its own Vbat curve.
+Times are RTC seconds, or seconds since boot with the power sink fitted, so the clock can
+jump: a step that is negative or over 6 h counts as one sample period (60 s).
 Standard library only. The box sends nothing unless asked: this sends "B" once.
 """
 import os, sys, time, termios, select, fcntl, struct
@@ -28,47 +30,63 @@ for ln in lines[2:]:
     if ln.count(',') == len(hdr) - 1: rows.append(dict(zip(hdr, ln.split(','))))
 print(len(rows), 'records')
 
-# hours since the start of each phase. Times are RTC seconds or, with the load board in
-# the RTC header, seconds since boot, so the clock can jump back or forward: a step that is
-# negative or over 6 h counts as one sample period (60 s).
-hours, last = {}, {}
+# elapsed time, and runs of one state (a new run at every state change)
+total, run_h, last, runs = 0.0, 0.0, None, []
 for r in rows:
-    p, t = r['phase'], int(r['unix'])
-    if p not in hours or int(r['flags']) & 4: hours[p] = 0.0
-    else:
-        dt = t - last[p]
-        hours[p] += (dt if 0 <= dt <= 6 * 3600 else 60) / 3600
-    last[p] = t
-    r['hours'] = f"{hours[p]:.4f}"
+    t = int(r['unix'])
+    if last is not None:
+        dt = t - last
+        dt = dt if 0 <= dt <= 6 * 3600 else 60
+        total += dt / 3600; run_h += dt / 3600
+    last = t
+    if not runs or runs[-1][0] != r['state']:
+        runs.append((r['state'], [])); run_h = 0.0
+    r['hours'], r['run_hours'] = f'{total:.4f}', f'{run_h:.4f}'
+    runs[-1][1].append(r)
+cols = hdr + ['hours', 'run_hours']
 with open(prefix + '.csv', 'w') as f:
-    f.write(','.join(hdr + ['hours']) + '\n')
-    for r in rows: f.write(','.join(r[k] for k in hdr + ['hours']) + '\n')
+    f.write(','.join(cols) + '\n')
+    for r in rows: f.write(','.join(r[k] for k in cols) + '\n')
 
-# SVG: one panel per step
-W, H, M = 900, 260, 50
-names = {'1': 'Step 1: discharge under load', '2': 'Step 2: charge (VSYS is USB while plugged in)', '3': 'Step 3: discharge from full'}
+W, H, M = 900, 300, 55
 out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H * 3}" font-family="sans-serif" font-size="12">',
        f'<rect width="{W}" height="{H * 3}" fill="white"/>']
-for k, ph in enumerate(['1', '2', '3']):
-    pts = [r for r in rows if r['phase'] == ph]
-    y0 = k * H
-    out.append(f'<text x="{M}" y="{y0 + 18}" font-weight="bold">{names[ph]} ({len(pts)} samples)</text>')
-    if len(pts) < 2: continue
-    hmax = max(float(r['hours']) for r in pts) or 1
-    vlo, vhi = 0.0, 5.0
-    sx = lambda h: M + (W - 2 * M) * h / hmax
+
+def panel(y0, title, series, hmax, vlo, vhi, shade=()):
+    sx = lambda h: M + (W - 2 * M) * h / (hmax or 1)
     sy = lambda mv: y0 + H - 30 - (H - 60) * (mv / 1000 - vlo) / (vhi - vlo)
-    for v in range(0, 6):
+    out.append(f'<text x="{M}" y="{y0 + 18}" font-weight="bold">{title}</text>')
+    for h0, h1 in shade:
+        out.append(f'<rect x="{sx(h0):.1f}" y="{y0 + 30}" width="{max(sx(h1) - sx(h0), 1):.1f}" height="{H - 60}" fill="#fdf2d0"/>')
+    v = vlo
+    while v <= vhi + 1e-9:
         out.append(f'<line x1="{M}" x2="{W - M}" y1="{sy(v * 1000):.1f}" y2="{sy(v * 1000):.1f}" stroke="#ddd"/>'
-                   f'<text x="{M - 8}" y="{sy(v * 1000) + 4:.1f}" text-anchor="end">{v} V</text>')
-    for t in range(0, 6):
-        h = hmax * t / 5
+                   f'<text x="{M - 8}" y="{sy(v * 1000) + 4:.1f}" text-anchor="end">{v:.1f} V</text>')
+        v += 0.2 if vhi - vlo <= 1.6 else 0.5
+    for k in range(6):
+        h = (hmax or 1) * k / 5
         out.append(f'<text x="{sx(h):.1f}" y="{y0 + H - 12}" text-anchor="middle">{h:.1f} h</text>')
-    for key, col, k2 in [('vsys_mv', '#1f5fbf', 1), ('gp28_mv', '#c0392b', 1), ('gp27_mv', '#2e8b57', 2)]:
-        d = ' '.join(f'{sx(float(r["hours"])):.1f},{sy(k2 * int(r[key])):.1f}' for r in pts)
+    for pts, col, name in series:
+        if len(pts) < 2: continue
+        d = ' '.join(f'{sx(h):.1f},{sy(mv):.1f}' for h, mv in pts)
         out.append(f'<polyline points="{d}" fill="none" stroke="{col}" stroke-width="1.5"/>')
-    out.append(f'<text x="{W - M}" y="{y0 + 18}" text-anchor="end"><tspan fill="#1f5fbf">VSYS</tspan>  '
-               f'<tspan fill="#c0392b">GP28</tspan>  <tspan fill="#2e8b57">pack (2 x GP27)</tspan></text>')
+    lx = W - M
+    for _, col, name in reversed(series[:6]):
+        out.append(f'<text x="{lx}" y="{y0 + 18}" text-anchor="end" fill="{col}">{name}</text>'); lx -= 12 + 7 * len(name)
+
+if rows:
+    hmax = float(rows[-1]['hours'])
+    shade = [(float(rs[0]['hours']), float(rs[-1]['hours'])) for s, rs in runs if s == 'charging']
+    panel(0, 'Whole log (charging shaded)',
+          [([(float(r['hours']), int(r['vbat_mv'])) for r in rows], '#2e8b57', 'Vbat'),
+           ([(float(r['hours']), int(r['vsys_mv'])) for r in rows], '#1f5fbf', 'VSYS')], hmax, 2.6, 5.0, shade)
+    pal = ['#1f5fbf', '#c0392b', '#2e8b57', '#8e44ad', '#d35400', '#16a085']
+    for k, st in enumerate(['discharging', 'charging']):
+        rs = [r for s, r in runs if s == st and len(r) >= 5]
+        hm = max((float(r[-1]['run_hours']) for r in rs), default=1)
+        panel(H * (k + 1), f'Vbat, each {st} run from its start ({len(rs)} runs of 5+ samples)',
+              [([(float(x['run_hours']), int(x['vbat_mv'])) for x in r], pal[i % 6], f'run {i + 1}') for i, r in enumerate(rs)],
+              hm, 2.8, 4.4)
 out.append('</svg>')
 open(prefix + '.svg', 'w').write('\n'.join(out))
 print('wrote', prefix + '.csv', prefix + '.svg')

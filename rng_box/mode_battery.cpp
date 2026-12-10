@@ -1,19 +1,19 @@
-// Battery test (T026): a calibration run for the voltage-to-% table (T011).
-// Settings > Battery test. Three steps, each logged once a minute to LittleFS:
-//   1. Discharge on battery under a high load (both cores busy, onboard LED on) until VSYS
-//      stays below the cutoff (3.00 V) or the board browns out.
-//   2. Charge on USB with no extra load. Alec presses Generate when the SHIM's charge LED
-//      goes out (the firmware cannot see the battery while USB powers VSYS).
-//   3. Unplug USB: discharge again from full under the same load until the cutoff.
-// Extra load (optional): with the RTC module unplugged, GP14 (its SDA pin) drives a
-// transistor and resistors on the RTC header's 3V3 and GND, high while discharging. Used
-// only when no RTC answers and GP14 reads low against the internal pull-up (the board's
-// 10k pull-down), so it never fights the I2C bus; times are then seconds since boot. Base or gate needs a 10k pull-down so the load is off while the Pico is not driving.
-// Each record also holds GP27 and GP28 (SHIM pin 34) to check whether either follows the
-// battery (Q8), VBUS, and the chip temperature. For run 1, GP27 has a 100k/100k divider
-// from the pack, so it reads half the battery voltage even on USB. The test state is in
-// flash too, so a brownout or a reboot picks it up again: the box opens this page at boot
-// when no RTC answers (load board fitted); with the RTC fitted it waits for this page.
+// Battery test (T026): logs the pack's charge and discharge curves for the voltage-to-%
+// table (T011). Settings > Battery test. While this page is open it samples once a minute
+// to LittleFS, whatever the state:
+//   Charging    VSYS at or above 4.30 V: USB powers the box (the pack tops out at 4.2 V).
+//   Discharging otherwise: the box runs on the pack, under a fixed load (both cores busy,
+//               onboard LED on, plus the power sink board if it is fitted).
+// Vbat: a 100k/100k divider from the pack + to GP27 (Pico pin 32), so the pack can be read
+// on USB too (VSYS is then the USB voltage). Vbat = 2 x the pin voltage.
+// Expansion slot (the RTC header): RTC = answers on I2C. Power sink = no answer, and its
+// 10k pull-down holds GP14 low against the internal pull-up (~50k); GP14 then drives the
+// sink's transistor. Empty = no answer, GP14 reads high. GP14 is driven only for a sink
+// that was positively seen, so it never fights the I2C bus. With the sink fitted there is
+// no clock: times are seconds since boot (tools/battery_log.py handles the jumps), and
+// the box opens this page at boot so a brownout does not end the run.
+// Discharging below 3.00 V for three samples in a row switches the load off (Empty);
+// it comes back after the next charge.
 // Over USB serial, "B" dumps the log as CSV (tools/battery_log.py). Nothing else is ever
 // sent anywhere.
 #include <LittleFS.h>
@@ -25,41 +25,35 @@
 volatile bool g_battery_burn = false;  // read by loop1() on core 1 (rng_box.ino)
 
 namespace {
-constexpr const char* STATE_PATH = "/bat_state.bin";
-constexpr const char* LOG_PATH = "/bat_log.bin";
-constexpr uint32_t STATE_MAGIC = 0xBA77E501;
-constexpr uint16_t CUTOFF_MV = 3000;   // stop well before the pack's own protection
+constexpr const char* LOG_PATH = "/bat_log2.bin";  // 0.6.1 format (bat_log.bin: 0.5.x steps)
+constexpr uint16_t CHARGE_MV = 4300;   // VSYS at or above: on USB
+constexpr uint16_t CUTOFF_MV = 3000;   // stop the load well before the pack's own protection
 constexpr uint8_t CUTOFF_SAMPLES = 3;  // in a row, so one dip does not end the run
 constexpr uint32_t SAMPLE_MS = 60000;
-constexpr uint32_t RTC_EPOCH_MIN = 1000000000u;  // below this a time is seconds since boot
-constexpr uint32_t CHARGE_REDRAW_MS = 10UL * 60000;  // screen updates while charging
-// PIN_LED (GP25, the Pico 2 onboard LED, from the core): part of the load, and a sign it runs.
-constexpr int PIN_GP27 = 27, PIN_GP28 = 28;
-constexpr int PIN_EXT_LOAD = cfg::PIN_RTC_SDA;  // GP14 on the carrier
-bool g_ext = false;  // RTC missing: GP14 drives the extra load, time = uptime
+constexpr uint32_t CHECK_MS = 1000;    // state check (plug in, unplug)
+constexpr uint32_t CONFIRM_MS = 10000; // second Hold within this deletes the log
+constexpr int PIN_VBAT_ADC = 27;
+constexpr float VBAT_SCALE = 2.0f;     // 100k/100k divider
+constexpr int PIN_SINK = cfg::PIN_RTC_SDA;  // GP14 on the carrier
 
-enum class Phase : uint8_t { Idle = 0, Discharge1 = 1, Charge = 2, Discharge2 = 3, Done = 4 };
-const char* const PHASE_NAME[] = {"idle", "discharge 1", "charge", "discharge 2", "done"};
+enum class Slot : uint8_t { Empty = 0, Rtc = 1, Sink = 2 };
+const char* const SLOT_NAME[] = {"empty", "RTC", "Power Sink"};
+Slot g_slot = Slot::Empty;
+bool g_slot_known = false;
+
+enum State : uint8_t { DISCHARGING = 1, CHARGING = 2 };
 
 enum Flag : uint8_t {
-  F_VBUS = 1, F_LOAD = 2, F_PHASE_START = 4, F_MARK_FULL = 8, F_TEST_START = 16, F_BOOT = 32,
-  F_CUTOFF = 64, F_STOP = 128,
-};
-
-struct State {
-  uint32_t magic;
-  uint8_t phase, marked_full;
-  uint16_t cutoff_mv;
-  uint32_t test_start, phase_start;  // unix seconds (RTC, UTC)
-  uint32_t reserved[2];
+  F_VBUS = 1, F_LOAD = 2, F_STATE_CHANGE = 4, F_OPEN = 32, F_CUTOFF = 64,
 };
 
 struct Rec {  // 16 bytes
-  uint32_t t;
-  uint16_t vsys_mv, gp28_mv, gp27_mv;
+  uint32_t t;        // RTC unix seconds (UTC), or seconds since boot with no RTC
+  uint16_t vsys_mv, vbat_mv, spare;
   int16_t temp_c10;
-  uint8_t phase, flags;
-  uint16_t up_min;  // minutes since this boot: shows restarts and brownouts
+  uint8_t state;     // bits 0-1: State; bits 6-7: Slot
+  uint8_t flags;
+  uint16_t up_min;   // minutes since this boot: shows restarts and brownouts
 };
 static_assert(sizeof(Rec) == 16, "log record size");
 
@@ -71,193 +65,145 @@ bool fs() {
 
 uint16_t adc_mv(int pin, float scale) {
   analogReadResolution(12);
+  analogRead(pin);  // first read after a channel switch can be off (high source impedance)
+  delayMicroseconds(50);
   uint32_t sum = 0;
   for (int i = 0; i < 64; i++) sum += analogRead(pin);
   return (uint16_t)lroundf(sum / 64.0f * 3300.0f / 4095.0f * scale);
 }
 
+Slot detect_slot() {
+  if (g_slot_known) return g_slot;  // the slot cannot change without a power cycle
+  g_slot_known = true;
+  int64_t t;
+  if (rtc_read_unix(t)) {
+    g_slot = Slot::Rtc;
+  } else {
+    pinMode(PIN_SINK, INPUT_PULLUP);
+    delay(2);
+    if (digitalRead(PIN_SINK) == LOW) {
+      pinMode(PIN_SINK, OUTPUT);
+      digitalWrite(PIN_SINK, LOW);
+      g_slot = Slot::Sink;
+    } else {
+      pinMode(PIN_SINK, INPUT);
+      g_slot = Slot::Empty;
+    }
+  }
+  Serial.printf("[bat] expansion slot: %s\n", SLOT_NAME[(int)g_slot]);
+  return g_slot;
+}
+
 uint32_t now_unix() {
   int64_t t;
-  if (!g_ext && rtc_read_unix(t) && t > 0) return (uint32_t)t;
-  return millis() / 1000;  // no RTC: uptime (the dump marks it with up_min)
+  if (g_slot == Slot::Rtc && rtc_read_unix(t) && t > 0) return (uint32_t)t;
+  return millis() / 1000;
 }
 
 class BatteryMode : public Mode {
  public:
   const char* title() const override { return "Battery test"; }
 
-  bool load_state() {
-    if (!fs()) return false;
-    File f = LittleFS.open(STATE_PATH, "r");
-    State s{};
-    bool ok = f && f.read((uint8_t*)&s, sizeof s) == sizeof s && s.magic == STATE_MAGIC;
-    if (f) f.close();
-    st_ = ok ? s : State{STATE_MAGIC, 0, 0, CUTOFF_MV, 0, 0, {0, 0}};
-    return ok;
-  }
-
-  bool active() { load_state(); return st_.phase >= 1 && st_.phase <= 3; }
-
   void enter() override {
-    load_state();
-    sel_ = 0;
-    low_count_ = 0;
-    first_sample_ = true;
-    last_sample_ = millis() - SAMPLE_MS;  // sample at once
-    last_draw_ = 0;
-    log_count_ = log_records();
+    detect_slot();
     pinMode(PIN_LED, OUTPUT);
-    if (!g_ext) {
-      int64_t t;
-      // Which board is in the RTC header? RTC: answers on I2C. Load board: no answer, and
-      // its 10k pull-down holds GP14 low against the internal pull-up (~50k). Nothing
-      // fitted: no answer, GP14 reads high. Drive GP14 only for a positively seen load board.
-      if (!rtc_read_unix(t)) {
-        pinMode(PIN_EXT_LOAD, INPUT_PULLUP);
-        delay(2);
-        g_ext = digitalRead(PIN_EXT_LOAD) == LOW;
-        if (!g_ext) Serial.println("[bat] no RTC and no load board (GP14 reads high)");
-      }
-      if (g_ext) {
-        pinMode(PIN_EXT_LOAD, OUTPUT);
-        digitalWrite(PIN_EXT_LOAD, LOW);
-        Serial.println("[bat] no RTC: GP14 drives the extra load, times are seconds since boot");
-      }
-    }
-    // The clock changed since the step started (RTC swapped for the load board or back):
-    // restart the step's clock so the elapsed time on screen stays sensible.
-    uint32_t now = now_unix();
-    if (active() && (st_.phase_start >= RTC_EPOCH_MIN) != (now >= RTC_EPOCH_MIN)) {
-      st_.phase_start = now;
-      save_state();
-      Serial.println("[bat] clock source changed: step time restarts");
-    }
+    if (fs()) LittleFS.remove("/bat_state.bin");  // 0.5.x step state, no longer used
+    log_count_ = log_records();
+    low_count_ = 0;
+    cut_ = false;
+    confirm_ = false;
+    have_state_ = false;
+    open_flag_ = F_OPEN;
+    last_check_ = millis() - CHECK_MS;
+    last_sample_ = millis() - SAMPLE_MS;  // sample at once
     full_next_ = true;
   }
 
   void leave() override {
     set_load(false);
-    if (phase() != Phase::Idle && phase() != Phase::Done) Serial.println("[bat] page left: test paused");
+    Serial.println("[bat] page left: logging stopped");
   }
 
   bool on_event(Event e) override {
-    if (e == Event::TurnCW || e == Event::TurnCCW) {
-      uint8_t n = phase() == Phase::Idle ? 2 : 1;  // idle: Start, Delete log; running: Stop
-      if (phase() == Phase::Idle) sel_ = e == Event::TurnCW ? 1 : 0;
-      else sel_ = e == Event::TurnCW ? n : 0;
+    if (e == Event::Hold) {  // Hold twice: delete the log
+      if (confirm_ && millis() - confirm_at_ < CONFIRM_MS) {
+        if (fs()) LittleFS.remove(LOG_PATH);
+        log_count_ = 0;
+        confirm_ = false;
+        Serial.println("[bat] log deleted");
+      } else {
+        confirm_ = true;
+        confirm_at_ = millis();
+      }
+      full_next_ = true;
       return true;
     }
-    if (e == Event::Click || e == Event::Generate) { act(); return true; }
-    return false;  // Back leaves (the test pauses and resumes on the next visit or boot)
+    if (e == Event::TurnCW || e == Event::TurnCCW || e == Event::Click || e == Event::Generate) {
+      return true;  // nothing to select: stray input cannot change the test
+    }
+    return false;  // Back leaves (logging stops)
   }
 
-  void generate() override { act(); }
+  void generate() override {}
 
   bool tick(uint32_t) override {
-    // millis(), not the loop's time stamp: an event handled in this loop may have just set
-    // last_sample_ later than that stamp.
     uint32_t now = millis();
-    bool usb = power_usb_present();
-    bool redraw = usb != last_usb_;
-    last_usb_ = usb;
-    Phase p = phase();
-    // Phase changes that follow from USB.
-    if (p == Phase::Charge && st_.marked_full && !usb) {
-      set_phase(Phase::Discharge2);
-      p = phase();
+    bool redraw = false;
+    if (confirm_ && now - confirm_at_ >= CONFIRM_MS) { confirm_ = false; redraw = true; }
+    if (now - last_check_ < CHECK_MS) return redraw;
+    last_check_ = now;
+    vsys_ = adc_mv(cfg::PIN_VSYS_ADC, 3.0f);
+    vbat_ = adc_mv(PIN_VBAT_ADC, VBAT_SCALE);
+    State s = vsys_ >= CHARGE_MV ? CHARGING : DISCHARGING;
+    uint8_t flags = open_flag_;
+    bool due = now - last_sample_ >= SAMPLE_MS;
+    if (!have_state_ || s != state_) {
+      if (have_state_) flags |= F_STATE_CHANGE;
+      state_ = s;
+      have_state_ = true;
+      state_since_ = now;
+      low_count_ = 0;
+      if (s == CHARGING) cut_ = false;
+      due = true;
       redraw = true;
     }
-    bool discharging = p == Phase::Discharge1 || p == Phase::Discharge2;
-    set_load(discharging && !usb);
-
-    if (p != Phase::Idle && p != Phase::Done && now - last_sample_ >= SAMPLE_MS) {
-      last_sample_ = now;
-      sample(0);
-      if (discharging && !usb) {
-        low_count_ = last_.vsys_mv < st_.cutoff_mv ? low_count_ + 1 : 0;
+    set_load(state_ == DISCHARGING && !cut_);
+    if (due) {
+      if (state_ == DISCHARGING && !cut_) {
+        low_count_ = vsys_ < CUTOFF_MV ? low_count_ + 1 : 0;
         if (low_count_ >= CUTOFF_SAMPLES) {
+          cut_ = true;
           set_load(false);
-          sample(F_CUTOFF);
-          set_phase(p == Phase::Discharge1 ? Phase::Charge : Phase::Done);
-          low_count_ = 0;
+          flags |= F_CUTOFF;
         }
       }
-      // Discharge: show every sample (the refresh is part of the load). Charge: every 10 min.
-      if (discharging || now - last_draw_ >= CHARGE_REDRAW_MS) redraw = true;
+      last_sample_ = now;
+      sample(flags);
+      open_flag_ = 0;
+      redraw = true;  // one refresh a minute; while discharging it is part of the load
     }
-    if (p == Phase::Idle && now - last_draw_ >= SAMPLE_MS) {  // idle page: live voltage
-      last_.vsys_mv = adc_mv(cfg::PIN_VSYS_ADC, 3.0f);
-      last_.gp28_mv = adc_mv(PIN_GP28, 1.0f);
-      last_.gp27_mv = adc_mv(PIN_GP27, 1.0f);
-      redraw = true;
-    }
-    if (redraw) last_draw_ = now;
     return redraw;
   }
 
   void render(GFXcanvas1& c) override {
     char b[48];
-    Phase p = phase();
-    bool usb = power_usb_present();
     c.setTextWrap(false);
     draw::title(c, "Battery test");
-    int y = 64;  // about 24 characters per line in FONT_SMALL
-    auto line = [&](const char* s) { draw::text_at(c, s, 14, y, draw::FONT_SMALL); y += 26; };
-    if (p == Phase::Idle) {
-      snprintf(b, sizeof b, "Battery %.3f V%s", last_.vsys_mv / 1000.0f, usb ? " (USB)" : "");
-      line(b);
-      snprintf(b, sizeof b, "GP28 %.3f  GP27 %.3f", last_.gp28_mv / 1000.0f, last_.gp27_mv / 1000.0f);
-      line(b);
-      line("1 Empty it under load");
-      line("2 Charge to full on USB");
-      line("3 Empty it again");
-      snprintf(b, sizeof b, "Log: %lu, %s", (unsigned long)log_count_, g_ext ? "GP14 load" : "no extra load");
-      line(b);
-      draw::button(c, "Start", 14, 240, 150, 44, sel_ == 0);
-      draw::button(c, "Delete log", 180, 240, 150, 44, sel_ == 1);
-      return;
-    }
-    static const char* const STEP[] = {"", "1/3: discharge", "2/3: charge", "3/3: discharge", "3/3: done"};
-    uint32_t t = now_unix(), el = t > st_.phase_start ? t - st_.phase_start : 0;  // uptime clock restarts at boot
-    snprintf(b, sizeof b, "Step %s", STEP[(int)p]);
+    int y = 76;
+    auto line = [&](const char* s) { draw::text_at(c, s, 14, y, draw::FONT_MED); y += 38; };
+    snprintf(b, sizeof b, "Vsys: %.3fV", vsys_ / 1000.0f);
     line(b);
-    snprintf(b, sizeof b, "VSYS %.3f V, %lu:%02lu h", last_.vsys_mv / 1000.0f, (unsigned long)(el / 3600),
-             (unsigned long)(el / 60 % 60));
+    snprintf(b, sizeof b, "Vbat: %.3fV", vbat_ / 1000.0f);
     line(b);
-    snprintf(b, sizeof b, "GP28 %.3f  GP27 %.3f", last_.gp28_mv / 1000.0f, last_.gp27_mv / 1000.0f);
-    line(b);
-    snprintf(b, sizeof b, "%lu samples, chip %.0f C", (unsigned long)log_count_, last_.temp_c10 / 10.0f);
-    line(b);
-    switch (p) {
-      case Phase::Discharge1:
-      case Phase::Discharge2:
-        if (usb) {
-          line("USB in: paused.");
-          line("Unplug to go on, or");
-          line("press if it is empty.");
-        } else {
-          snprintf(b, sizeof b, "High load to %.2f V", st_.cutoff_mv / 1000.0f);
-          line(b);
-          line(g_ext ? "(LED on, GP14 load on)" : "(Pico LED on)");
-        }
-        break;
-      case Phase::Charge:
-        if (st_.marked_full) line("Full. Unplug for step 3.");
-        else if (!usb) {
-          line("Empty. Plug in USB.");
-          line("Or SHIM off till then.");
-        } else {
-          line("Charging. Press when");
-          line("the SHIM LED is off.");
-        }
-        break;
-      case Phase::Done:
-        line("Done. SHIM off, then");
-        line("charge. Press to close.");
-        break;
-      default: break;
-    }
-    if (p != Phase::Done) draw::button(c, "Stop test", 230, 250, 150, 40, sel_ == 1);
+    line(state_ == CHARGING ? "State: Charging" : cut_ ? "State: Empty" : "State: Discharging");
+    snprintf(b, sizeof b, "Expansion slot: %s", SLOT_NAME[(int)g_slot]);
+    draw::text_at(c, b, 14, y, draw::FONT_SMALL);
+    y += 32;
+    uint32_t el = (millis() - state_since_) / 60000;
+    if (confirm_) snprintf(b, sizeof b, "Hold again: delete log");
+    else snprintf(b, sizeof b, "Log %lu, %lu:%02lu h, load %s", (unsigned long)log_count_,
+                  (unsigned long)(el / 60), (unsigned long)(el % 60), g_battery_burn ? "on" : "off");
+    draw::text_at(c, b, 14, y, draw::FONT_SMALL);
   }
 
   Refresh refresh_hint() override {
@@ -266,120 +212,49 @@ class BatteryMode : public Mode {
     return r;
   }
 
-  uint32_t idle_timeout_ms() const override {
-    return (st_.phase >= 1 && st_.phase <= 3) ? UINT32_MAX : cfg::IDLE_STANDBY_MS;
-  }
+  uint32_t idle_timeout_ms() const override { return UINT32_MAX; }  // logs until Back
 
   void dump(Print& out) {
     if (!fs()) { out.println("BATLOG 0\nEND"); return; }
     File f = LittleFS.open(LOG_PATH, "r");
     uint32_t n = f ? f.size() / sizeof(Rec) : 0;
     out.printf("BATLOG %lu\n", (unsigned long)n);
-    out.println("unix,phase,vsys_mv,gp28_mv,gp27_mv,temp_c,vbus,load,flags,up_min,ext");
+    out.println("unix,state,vsys_mv,vbat_mv,temp_c,vbus,load,flags,up_min,slot");
     Rec r;
     while (f && f.read((uint8_t*)&r, sizeof r) == sizeof r)
-      out.printf("%lu,%u,%u,%u,%u,%.1f,%u,%u,%u,%u,%u\n", (unsigned long)r.t, r.phase & 0x7F, r.vsys_mv, r.gp28_mv,
-                 r.gp27_mv, r.temp_c10 / 10.0f, r.flags & F_VBUS ? 1 : 0, r.flags & F_LOAD ? 1 : 0,
-                 r.flags, r.up_min, r.phase >> 7);
+      out.printf("%lu,%s,%u,%u,%.1f,%u,%u,%u,%u,%s\n", (unsigned long)r.t,
+                 (r.state & 3) == CHARGING ? "charging" : "discharging", r.vsys_mv, r.vbat_mv,
+                 r.temp_c10 / 10.0f, r.flags & F_VBUS ? 1 : 0, r.flags & F_LOAD ? 1 : 0, r.flags,
+                 r.up_min, SLOT_NAME[(r.state >> 6) % 3]);
     if (f) f.close();
     out.println("END");
   }
 
  private:
-  Phase phase() const { return (Phase)st_.phase; }
-
-  void act() {
-    Phase p = phase();
-    bool usb = power_usb_present();
-    if (p == Phase::Idle) {
-      if (sel_ == 1) {
-        if (fs()) LittleFS.remove(LOG_PATH);
-        log_count_ = 0;
-        Serial.println("[bat] log deleted");
-        sel_ = 0;
-        return;
-      }
-      st_ = State{STATE_MAGIC, 0, 0, CUTOFF_MV, now_unix(), 0, {0, 0}};
-      set_phase(Phase::Discharge1, F_TEST_START);
-      return;
-    }
-    if (sel_ == 1 && p != Phase::Done) {  // Stop test (log kept)
-      set_load(false);
-      sample(F_STOP);
-      set_phase(Phase::Idle);
-      sel_ = 0;
-      return;
-    }
-    switch (p) {
-      case Phase::Discharge1:
-      case Phase::Discharge2:
-        if (usb) {  // brownout or protection cut it off before the cutoff: Alec says it is empty
-          sample(F_CUTOFF);
-          set_phase(p == Phase::Discharge1 ? Phase::Charge : Phase::Done);
-        }
-        break;
-      case Phase::Charge:
-        if (!st_.marked_full) {
-          st_.marked_full = 1;
-          sample(F_MARK_FULL);
-          save_state();
-        }
-        break;
-      case Phase::Done:
-        set_phase(Phase::Idle);
-        break;
-      default: break;
-    }
-  }
-
-  void set_phase(Phase p, uint8_t extra = 0) {
-    st_.phase = (uint8_t)p;
-    st_.phase_start = now_unix();
-    if (p != Phase::Charge) st_.marked_full = 0;
-    save_state();
-    low_count_ = 0;
-    Serial.printf("[bat] phase -> %s\n", PHASE_NAME[(int)p]);
-    if (p != Phase::Idle && p != Phase::Done) {
-      set_load((p == Phase::Discharge1 || p == Phase::Discharge2) && !power_usb_present());
-      sample(F_PHASE_START | extra);
-      last_sample_ = millis();
-    }
-    full_next_ = true;
-  }
-
-  void save_state() {
-    if (!fs()) return;
-    if (st_.phase == (uint8_t)Phase::Idle) { LittleFS.remove(STATE_PATH); return; }
-    File f = LittleFS.open(STATE_PATH, "w");
-    if (f) { f.write((const uint8_t*)&st_, sizeof st_); f.close(); }
-  }
-
   void set_load(bool on) {
     if (on == g_battery_burn) return;
     g_battery_burn = on;
     digitalWrite(PIN_LED, on ? HIGH : LOW);
-    if (g_ext) digitalWrite(PIN_EXT_LOAD, on ? HIGH : LOW);
-    Serial.printf("[bat] load %s%s\n", on ? "on" : "off", g_ext ? " (with GP14 extra load)" : "");
+    if (g_slot == Slot::Sink) digitalWrite(PIN_SINK, on ? HIGH : LOW);
+    Serial.printf("[bat] load %s%s\n", on ? "on" : "off", g_slot == Slot::Sink ? " (with power sink)" : "");
   }
 
   void sample(uint8_t flags) {
     Rec r{};
     r.t = now_unix();
-    r.vsys_mv = adc_mv(cfg::PIN_VSYS_ADC, 3.0f);
-    r.gp28_mv = adc_mv(PIN_GP28, 1.0f);
-    r.gp27_mv = adc_mv(PIN_GP27, 1.0f);
+    r.vsys_mv = vsys_;
+    r.vbat_mv = vbat_;
     r.temp_c10 = (int16_t)lroundf(analogReadTemp() * 10.0f);
-    r.phase = st_.phase | (g_ext ? 0x80 : 0);  // bit 7: extra load fitted, uptime clock
-    r.flags = flags | (power_usb_present() ? F_VBUS : 0) | (g_battery_burn ? F_LOAD : 0) | (first_sample_ ? F_BOOT : 0);
+    r.state = state_ | (uint8_t)g_slot << 6;
+    r.flags = flags | (power_usb_present() ? F_VBUS : 0) | (g_battery_burn ? F_LOAD : 0);
     r.up_min = (uint16_t)(millis() / 60000);
-    first_sample_ = false;
-    last_ = r;
     if (fs()) {
       File f = LittleFS.open(LOG_PATH, "a");
       if (f) { f.write((const uint8_t*)&r, sizeof r); f.close(); log_count_++; }
     }
-    Serial.printf("[bat] %lu %s vsys %u mV gp28 %u gp27 %u temp %.1f flags 0x%02X\n", (unsigned long)r.t,
-                  PHASE_NAME[r.phase & 0x7F], r.vsys_mv, r.gp28_mv, r.gp27_mv, r.temp_c10 / 10.0f, r.flags);
+    Serial.printf("[bat] %lu %s vsys %u mV vbat %u mV temp %.1f flags 0x%02X\n", (unsigned long)r.t,
+                  state_ == CHARGING ? "charging" : "discharging", r.vsys_mv, r.vbat_mv,
+                  r.temp_c10 / 10.0f, r.flags);
   }
 
   uint32_t log_records() {
@@ -390,22 +265,23 @@ class BatteryMode : public Mode {
     return n;
   }
 
-  State st_{};
-  Rec last_{};
-  uint8_t sel_ = 0, low_count_ = 0;
-  bool first_sample_ = true, full_next_ = true, last_usb_ = false;
-  uint32_t last_sample_ = 0, last_draw_ = 0, log_count_ = 0;
+  State state_ = DISCHARGING;
+  uint8_t low_count_ = 0, open_flag_ = F_OPEN;
+  bool have_state_ = false, cut_ = false, confirm_ = false, full_next_ = true;
+  uint16_t vsys_ = 0, vbat_ = 0;
+  uint32_t last_check_ = 0, last_sample_ = 0, state_since_ = 0, confirm_at_ = 0, log_count_ = 0;
 };
 
 BatteryMode g_mode;
 }  // namespace
 
 Mode& battery_mode() { return g_mode; }
-bool battery_test_active() { return g_mode.active(); }
+// At boot: the power sink is fitted, so this is a test rig: open the logger.
+bool battery_resume_at_boot() { return detect_slot() == Slot::Sink; }
 void battery_dump(Print& out) { g_mode.dump(out); }
 
-// Core 1 load for the discharge steps. Integer and float work that the compiler cannot
-// drop; idles with delay() when the test is not discharging.
+// Core 1 load while discharging. Integer and float work that the compiler cannot drop;
+// idles with delay() otherwise.
 void battery_burn_loop1() {
   if (!g_battery_burn) { delay(50); return; }
   static volatile float acc = 1.0f;
@@ -416,11 +292,10 @@ void battery_burn_loop1() {
   }
 }
 
-// Bench check over USB serial ("L"): toggles the extra load, only if a load board was
-// detected (the battery test page must have been opened once since boot).
+// Bench check over USB serial ("L"): toggles the power sink, only if one was detected.
 void battery_ext_toggle() {
-  if (!g_ext) { Serial.println("[bat] L: no load board detected (open Battery test first)"); return; }
-  bool on = !digitalRead(PIN_EXT_LOAD);
-  digitalWrite(PIN_EXT_LOAD, on);
-  Serial.printf("[bat] L: GP14 load %s, VSYS %u mV\n", on ? "ON" : "off", adc_mv(cfg::PIN_VSYS_ADC, 3.0f));
+  if (detect_slot() != Slot::Sink) { Serial.println("[bat] L: no power sink in the expansion slot"); return; }
+  bool on = !digitalRead(PIN_SINK);
+  digitalWrite(PIN_SINK, on);
+  Serial.printf("[bat] L: power sink %s, VSYS %u mV\n", on ? "ON" : "off", adc_mv(cfg::PIN_VSYS_ADC, 3.0f));
 }

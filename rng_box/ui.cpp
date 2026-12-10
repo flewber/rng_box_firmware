@@ -25,7 +25,7 @@ uint32_t make_tag(PanelKind k, bool battery_low, uint16_t data) {
 
 const char* const HOME_ITEMS[] = {"RNG", "Clock", "Game of Life"};
 constexpr uint8_t HOME_GEAR = 3;  // cursor index of the gear
-enum SettingsItem : uint8_t { SET_GENERATE, SET_STANDBY, SET_CARD_FLIP, SET_BATTERY, SET_DEMOS, SET_STORAGE, SET_ABOUT, SET_COUNT };
+enum SettingsItem : uint8_t { SET_GENERATE, SET_STANDBY, SET_CARD_FLIP, SET_DIAL, SET_BATTERY, SET_DEMOS, SET_STORAGE, SET_ABOUT, SET_COUNT };
 
 Screen screen = Screen::Home;
 Phase phase = Phase::Awake;
@@ -230,6 +230,7 @@ void handle(Event e) {
         else if (set_sel == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
         else if (set_sel == SET_CARD_FLIP) s.card_flip_anim = !s.card_flip_anim;
+        else if (set_sel == SET_DIAL) s.dial_reversed = !s.dial_reversed;
         else if (set_sel == SET_BATTERY) { open_mode(ModeId::Battery); return; }  // T026
         else if (set_sel == SET_DEMOS) { open_mode(ModeId::Demo); return; }      // T025
         else if (set_sel == SET_STORAGE) { enter_storage(); return; }
@@ -270,7 +271,8 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_GENERATE], 44, "Generate: %s", action_name(s.gen_action, s.gen_slot));
       snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
       snprintf(lines[SET_CARD_FLIP], 44, "Card flip: %s", s.card_flip_anim ? "on" : "off");
-      snprintf(lines[SET_BATTERY], 44, "Battery test: %.2f V", power_vsys_volts());  // T011: %
+      snprintf(lines[SET_DIAL], 44, "Dial direction: %s", s.dial_reversed ? "reversed" : "normal");
+      snprintf(lines[SET_BATTERY], 44, "Battery test");
       snprintf(lines[SET_DEMOS], 44, "Life demos");
       snprintf(lines[SET_STORAGE], 44, "Storage: white + off");
       snprintf(lines[SET_ABOUT], 44, "About: v%s", cfg::FW_VERSION);
@@ -310,15 +312,13 @@ void standby_poll() {
 void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
   rtc_ok = rtc_ok_;
   restore_panel(tag);
-  // A battery test (T026) was running when the board last stopped (often a brownout): go
-  // straight back to it, but only when no RTC answers, which means the load board (or
-  // nothing) is in the RTC header. With the RTC fitted the box boots as usual and the test
-  // waits for Settings > Battery test. Checked before the alarm: without the latch the
-  // board stays powered, so the minute alarm flag can be set at any boot.
-  bool bat = battery_test_active();
-  if (bat && rtc_ok) Serial.println("[ui] battery test paused (RTC fitted): Settings > Battery test goes on");
-  if (bat && !rtc_ok) {
-    Serial.println("[ui] battery test running: resuming");
+  // The power sink is in the expansion slot (T026): this is a battery test rig, so open
+  // the logger at once (a brownout must not end a run). Never with the RTC fitted: then
+  // the box boots as usual and the test waits for Settings > Battery test. Checked before
+  // the alarm: without the latch the board stays powered, so the minute alarm flag can be
+  // set at any boot.
+  if (!rtc_ok && battery_resume_at_boot()) {
+    Serial.println("[ui] power sink fitted: opening the battery test");
     if (rtc_ok) rtc_set_minute_alarm(false);
     wake(WakeSource::PowerOn);
     open_mode(ModeId::Battery);

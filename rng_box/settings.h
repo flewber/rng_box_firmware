@@ -39,7 +39,8 @@ struct Settings {
   // Life, 0.6.0: taken from reserved, so 0 must mean the old behaviour (no version bump)
   uint8_t life_dead_edges;    // 0 = borders loop round (torus, default); 1 = cells past the edge are dead
   uint8_t life_flip_idx;      // index into LIFE_FLIP_PER100; 0 = off
-  uint8_t reserved[14];       // room to grow without a version bump (must stay zero)
+  uint8_t dial_reversed;      // 0.6.1: 1 = swap the dial's turn direction (0 = as measured)
+  uint8_t reserved[13];       // room to grow without a version bump (must stay zero)
 };
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017

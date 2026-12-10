@@ -2,6 +2,7 @@
 #include <hardware/sync.h>
 #include <pico/time.h>
 #include "config.h"
+#include "settings.h"
 
 // 0.6.0: the buttons and the dial are serviced from a 2 ms repeating timer interrupt, not
 // from ui_loop. ui_loop blocks for about 0.6 s per e-paper refresh (plus the Life
@@ -74,9 +75,11 @@ bool poll_cb(repeating_timer_t*) {
   int n = c / cfg::ENC_STEPS_PER_DETENT;  // whole detents, either sign
   enc_count = c - n * cfg::ENC_STEPS_PER_DETENT;
   restore_interrupts(irq);
-  // Direction: cfg::ENC_CW_IS_NEGATIVE (measured on the carrier).
-  const Event up = cfg::ENC_CW_IS_NEGATIVE ? Event::TurnCCW : Event::TurnCW;
-  const Event down = cfg::ENC_CW_IS_NEGATIVE ? Event::TurnCW : Event::TurnCCW;
+  // Direction: cfg::ENC_CW_IS_NEGATIVE (measured on the carrier), swapped by the
+  // Settings > Dial direction option.
+  const bool neg = cfg::ENC_CW_IS_NEGATIVE != (settings().dial_reversed != 0);
+  const Event up = neg ? Event::TurnCCW : Event::TurnCW;
+  const Event down = neg ? Event::TurnCW : Event::TurnCCW;
   for (; n > 0; n--) push(up);
   for (; n < 0; n++) push(down);
   return true;  // keep repeating

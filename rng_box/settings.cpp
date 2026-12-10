@@ -49,6 +49,7 @@ void sanitize(Settings& s) {
   if (s.life_timeout_idx >= sizeof LIFE_TIMEOUT_MIN / sizeof LIFE_TIMEOUT_MIN[0])
     s.life_timeout_idx = d.life_timeout_idx;
   if (s.life_dead_edges > 1) s.life_dead_edges = d.life_dead_edges;
+  if (s.dial_reversed > 1) s.dial_reversed = 0;
   if (s.life_flip_idx >= sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])
     s.life_flip_idx = d.life_flip_idx;
 }

@@ -49,8 +49,9 @@ Mode& life_mode();           // mode_life.cpp
 Mode& battery_mode();        // mode_battery.cpp (T026, from Settings)
 Mode& demo_mode();           // mode_demo.cpp (T025, from Settings)
 inline bool is_settings_mode(ModeId m) { return m == ModeId::Battery || m == ModeId::Demo; }
-// Battery test (T026): a test is running (it resumes at boot); "B" serial dump of its log.
-bool battery_test_active();
+// Battery test (T026): the power sink is in the expansion slot (open the logger at boot);
+// "B" serial dump of its log.
+bool battery_resume_at_boot();
 void battery_dump(Print& out);
 void battery_burn_loop1();
 void battery_ext_toggle();  // serial "L": bench check of the GP14 load board  // core 1 load while the test discharges
