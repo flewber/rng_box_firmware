@@ -11,6 +11,8 @@ Geom geom_for(int px, bool wrap) {
   Geom g;
   g.px = px;
   g.wrap = wrap;
+  g.born = RULE_B3;
+  g.survive = RULE_S23;
   g.w = MAX_W / px;
   g.h = MAX_H / px;
   g.wpr = (g.w + 31) / 32;
@@ -54,7 +56,7 @@ void step(const Geom& g, const Grid& src, Grid& dst) {
       int n = cs[x] - mid[x];
       if (x) n += cs[x - 1]; else if (g.wrap) n += cs[g.w - 1];
       if (x + 1 < g.w) n += cs[x + 1]; else if (g.wrap) n += cs[0];
-      if (n == 3 || (n == 2 && mid[x])) out[x >> 5] |= 1u << (x & 31);
+      if ((mid[x] ? g.survive : g.born) >> n & 1) out[x >> 5] |= 1u << (x & 31);
     }
     uint8_t* t = up; up = mid; mid = dn; dn = t;
   }
@@ -72,6 +74,9 @@ uint32_t id_hash(const Geom& g, const Grid& a) {
   auto mix = [&](uint8_t b) { h = (h ^ b) * 16777619u; };
   mix((uint8_t)g.px);
   if (!g.wrap) mix(0xED);  // dead edges: a different run, so a different ID
+  if (g.born != RULE_B3 || g.survive != RULE_S23) {  // another rule: a different run
+    mix((uint8_t)g.born); mix((uint8_t)(g.born >> 8)); mix((uint8_t)g.survive); mix((uint8_t)(g.survive >> 8));
+  }
   for (int y = 0; y < g.h; y++)
     for (int i = 0; i < g.wpr; i++)
       for (int k = 0; k < 4; k++) mix((uint8_t)(a.r[y][i] >> (8 * k)));

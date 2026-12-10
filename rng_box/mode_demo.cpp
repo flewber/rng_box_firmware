@@ -1,5 +1,8 @@
-// Life demos (T025): Settings > Life demos. Patterns computed off the box (tools/life_reveal)
-// and stored as generation 0 in demo_data.h. The box runs them with its own Life engine.
+// Demos: Settings > Demos. First the Life name reveals (T025): patterns computed off the box
+// (tools/life_reveal) and stored as generation 0 in demo_data.h, run by the box's own Life
+// engine. Then the Life-like animations (T028, anim.cpp): random starts from the TRNG, one
+// step per panel update, running until Back or the Life standby timeout; a caption names
+// the animation for the first 6 s.
 //   List page: turn to pick, click or Generate to play.
 //   Playing: generation 0 is held for 2 s, then one generation per panel update. If the
 //   demo has a reveal generation (the word appears exactly), that frame is held for 5 s,
@@ -8,6 +11,7 @@
 //   the list.
 // Serial: at the reveal and at the end the population and settle generation are printed
 // with the values the generator expected, as a check that the box runs the same rule.
+#include "anim.h"
 #include "demo_data.h"
 #include "draw.h"
 #include "life_core.h"
@@ -17,13 +21,14 @@ namespace {
 using namespace life;
 
 constexpr uint32_t HOLD_START_MS = 2000, HOLD_REVEAL_MS = 5000;
-constexpr uint32_t MAX_GEN = 400;
+constexpr uint32_t MAX_GEN = 400, CAPTION_MS = 6000, ANIM_HOLD_START_MS = 1000;
+constexpr uint8_t TOTAL = LIFE_DEMO_COUNT + anim::COUNT;
 
 Grid g_a, g_b, g_c;  // current, previous, the one before (period 2 check)
 
 class DemoMode : public Mode {
  public:
-  const char* title() const override { return "Life demos"; }
+  const char* title() const override { return "Demos"; }
 
   void enter() override {
     playing_ = false;
@@ -35,12 +40,12 @@ class DemoMode : public Mode {
   bool on_event(Event e) override {
     bool turn = e == Event::TurnCW || e == Event::TurnCCW;
     if (!playing_) {
-      if (e == Event::TurnCW && sel_ + 1 < LIFE_DEMO_COUNT) sel_++;
+      if (e == Event::TurnCW && sel_ + 1 < TOTAL) sel_++;
       if (e == Event::TurnCCW && sel_ > 0) sel_--;
       return turn;
     }
     if (turn) {
-      sel_ = (sel_ + (e == Event::TurnCW ? 1 : LIFE_DEMO_COUNT - 1)) % LIFE_DEMO_COUNT;
+      sel_ = (sel_ + (e == Event::TurnCW ? 1 : TOTAL - 1)) % TOTAL;
       start();
       return true;
     }
@@ -57,6 +62,11 @@ class DemoMode : public Mode {
   bool tick(uint32_t now) override {
     if (!playing_ || ended_) return false;
     if (now < hold_until_) return false;
+    if (is_anim()) {
+      bool caption_off = caption_until_ && (int32_t)(now - caption_until_) >= 0;
+      if (caption_off) caption_until_ = 0;
+      return anim::frame(sel_ - LIFE_DEMO_COUNT) || caption_off;
+    }
     if (gen_ >= MAX_GEN) { finish(now, false); return true; }
     step(geom_, *cur_, *nxt_);
     gen_++;
@@ -75,10 +85,19 @@ class DemoMode : public Mode {
 
   void render(GFXcanvas1& c) override {
     if (!playing_) {
-      const char* items[LIFE_DEMO_COUNT];
-      for (uint8_t i = 0; i < LIFE_DEMO_COUNT; i++) items[i] = LIFE_DEMOS[i].title;
-      draw::title(c, "Life demos");
-      draw::menu(c, items, LIFE_DEMO_COUNT, sel_, 52);
+      const char* items[TOTAL];
+      for (uint8_t i = 0; i < TOTAL; i++) items[i] = i < LIFE_DEMO_COUNT ? LIFE_DEMOS[i].title : anim::title(i - LIFE_DEMO_COUNT);
+      draw::title(c, "Demos");
+      draw::menu(c, items, TOTAL, sel_, 52);  // scrolls
+      return;
+    }
+    if (is_anim()) {
+      anim::render(sel_ - LIFE_DEMO_COUNT, c);
+      if (caption_until_) {
+        c.fillRect(0, c.height() - 30, c.width(), 30, draw::WHITE);
+        c.drawFastHLine(0, c.height() - 31, c.width(), draw::BLACK);
+        draw::text_at(c, anim::caption(sel_ - LIFE_DEMO_COUNT), 6, c.height() - 8, draw::FONT_SMALL);
+      }
       return;
     }
     const int px = geom_.px;
@@ -101,10 +120,28 @@ class DemoMode : public Mode {
     return r;
   }
 
-  uint32_t idle_timeout_ms() const override { return playing_ && !ended_ ? UINT32_MAX : cfg::IDLE_STANDBY_MS; }
+  uint32_t idle_timeout_ms() const override {
+    if (playing_ && is_anim()) return LIFE_TIMEOUT_MIN[settings().life_timeout_idx] * 60UL * 1000UL;  // never-ending
+    return playing_ && !ended_ ? UINT32_MAX : cfg::IDLE_STANDBY_MS;
+  }
 
  private:
+  bool is_anim() const { return sel_ >= LIFE_DEMO_COUNT; }
+
   void start() {
+    if (is_anim()) {
+      const uint8_t i = sel_ - LIFE_DEMO_COUNT;
+      uint32_t t0 = millis();
+      anim::start(i);
+      playing_ = true;
+      ended_ = false;
+      full_next_ = true;
+      hold_until_ = millis() + ANIM_HOLD_START_MS;
+      caption_until_ = millis() + CAPTION_MS;
+      if (!caption_until_) caption_until_ = 1;
+      Serial.printf("[demo] play %s (start took %lu ms of TRNG)\n", anim::title(i), (unsigned long)(millis() - t0));
+      return;
+    }
     const LifeDemo& d = LIFE_DEMOS[sel_];
     geom_ = geom_for(d.px);
     cur_ = &g_a; old_ = &g_b; nxt_ = &g_c;
@@ -140,7 +177,7 @@ class DemoMode : public Mode {
   Geom geom_{};
   Grid *cur_ = &g_a, *old_ = &g_b, *nxt_ = &g_c;
   uint8_t sel_ = 0, per_ = 0;
-  uint32_t gen_ = 0, mu_ = 0, hold_until_ = 0;
+  uint32_t gen_ = 0, mu_ = 0, hold_until_ = 0, caption_until_ = 0;
   bool playing_ = false, ended_ = false, full_next_ = true;
 };
 

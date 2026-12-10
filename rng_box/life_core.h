@@ -13,7 +13,11 @@ struct Grid { uint32_t r[MAX_H][MAX_WPR]; };  // bits beyond the width are alway
 struct Geom {
   int px, w, h, wpr, ox, oy;  // cell size, cells across and down, words per row, pixel offsets
   bool wrap;                  // true: edges loop round (torus); false: cells past the edge are dead
+  // Rule as bit masks over the live-neighbour count (bit n = n neighbours). Conway is
+  // born 3, survives 2 or 3 (B3/S23); other Life-like rules (T028 demos) set these.
+  uint16_t born, survive;
 };
+constexpr uint16_t RULE_B3 = 1u << 3, RULE_S23 = (1u << 2) | (1u << 3);
 Geom geom_for(int px, bool wrap = true);  // px in {1, 2, 4, 8, 16}; borders split evenly (D017)
 
 void clear(const Geom& g, Grid& a);

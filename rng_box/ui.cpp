@@ -232,7 +232,7 @@ void handle(Event e) {
         else if (set_sel == SET_CARD_FLIP) s.card_flip_anim = !s.card_flip_anim;
         else if (set_sel == SET_DIAL) s.dial_reversed = !s.dial_reversed;
         else if (set_sel == SET_BATTERY) { open_mode(ModeId::Battery); return; }  // T026
-        else if (set_sel == SET_DEMOS) { open_mode(ModeId::Demo); return; }      // T025
+        else if (set_sel == SET_DEMOS) { open_mode(ModeId::Demo); return; }      // T025, T028
         else if (set_sel == SET_STORAGE) { enter_storage(); return; }
         dirty = true;  // About just redraws
       } else if (e == Event::Back) go(Screen::Home);  // saves on leave
@@ -273,7 +273,7 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_CARD_FLIP], 44, "Card flip: %s", s.card_flip_anim ? "on" : "off");
       snprintf(lines[SET_DIAL], 44, "Dial direction: %s", s.dial_reversed ? "reversed" : "normal");
       snprintf(lines[SET_BATTERY], 44, "Battery test");
-      snprintf(lines[SET_DEMOS], 44, "Life demos");
+      snprintf(lines[SET_DEMOS], 44, "Demos");
       snprintf(lines[SET_STORAGE], 44, "Storage: white + off");
       snprintf(lines[SET_ABOUT], 44, "About: v%s", cfg::FW_VERSION);
       const char* items[SET_COUNT];
