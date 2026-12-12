@@ -17,25 +17,38 @@
 #include "ui.h"
 
 void setup() {
-  power_hold();     // 1. keep the rail on before anything else (power-latch.md)
-  input_begin();    // 2. sample the buttons while a quick tap may still be held
-  Serial.begin(115200);  // no wait: never block a wake on USB
+  // 1. Read the wake before taking HOLD (T004 guard). The latch keeps the rail up for
+  //    ~1.5 to 2 s after a tap, so there is time to look first; boot to here is ~2 ms.
+  input_begin();    // sample the buttons while a quick tap may still be held
   bool rtc_ok = rtc_begin();
-  // 3. Wake source. A held button wins over the alarm flag (the user is present).
+  bool alarm = rtc_ok && rtc_alarm2_fired();
+  uint8_t held = input_held_at_boot();
+  bool usb = power_usb_present();
+  // 2. Spurious boot: no button, no alarm, no USB. On battery that is the rail coming back
+  //    during a switch-off (regulator brownout, latch test REBOOT), or the battery being
+  //    connected. Do not take HOLD: let the latch finish switching off. Exception: the
+  //    power sink in the expansion slot (battery test rig, T026), where a brownout must
+  //    not end the run. If the rail is still up after 5 s (no latch, or GATE held low by
+  //    something else), boot normally.
+  if (!held && !alarm && !usb && !(!rtc_ok && battery_resume_at_boot())) {
+    uint32_t t0 = millis();
+    while (millis() - t0 < 5000) delay(10);
+  }
+  power_hold();     // 3. keep the rail on (power-latch.md)
+  Serial.begin(115200);  // no wait: never block a wake on USB
+  // 4. Wake source. A held button wins over the alarm flag (the user is present).
   uint32_t tag = 0;
-  bool alarm = false;
   if (rtc_ok) {
-    alarm = rtc_alarm2_fired();
     rtc_scratch_read(tag);
     rtc_scratch_write(0);  // if power is lost before the next clean off, start with a full refresh
   }
-  uint8_t held = input_held_at_boot();
   WakeSource wake = held ? input_wake_from(held) : alarm ? WakeSource::Alarm : WakeSource::PowerOn;
   settings_load();  // reads flash only
   display_begin();
   fault_install_trng_handler();
-  Serial.printf("rng_box %s: wake %u, buttons 0x%X, alarm %d, rtc %d, tag 0x%08lX\n",
-                cfg::FW_VERSION, (unsigned)wake, held, alarm, rtc_ok, (unsigned long)tag);
+  Serial.printf("rng_box %s: wake %u, buttons 0x%X, alarm %d, rtc %d, tag 0x%08lX, HOLD at %lu us\n",
+                cfg::FW_VERSION, (unsigned)wake, held, alarm, rtc_ok, (unsigned long)tag,
+                (unsigned long)power_hold_us());
   ui_boot(wake, tag, rtc_ok);
 }
 
