@@ -18,9 +18,11 @@ bool power_usb_present() {
 
 float power_vsys_volts() {
   analogReadResolution(12);
+  analogRead(cfg::PIN_VSYS_ADC);  // discard: the first read after a channel switch can be low
+  delayMicroseconds(50);          // (the VSYS divider is high impedance)
   uint32_t sum = 0;
-  for (int i = 0; i < 8; i++) sum += analogRead(cfg::PIN_VSYS_ADC);
-  return sum / 8.0f * 3.3f / 4095.0f * 3.0f;  // nominal; T011 calibrates under load
+  for (int i = 0; i < 64; i++) sum += analogRead(cfg::PIN_VSYS_ADC);
+  return sum / 64.0f * 3.3f / 4095.0f * 3.0f;  // nominal; T011 calibrates under load
 }
 
 bool power_battery_low() {
