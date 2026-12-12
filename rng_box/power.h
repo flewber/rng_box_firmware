@@ -4,6 +4,7 @@
 #include <Arduino.h>
 
 void power_hold();          // first call in setup(): keeps the 3.3 V rail on
+uint32_t power_hold_us();   // microseconds from reset to power_hold() (latch test)
 bool power_usb_present();   // VBUS sense (GP24)
 float power_vsys_volts();   // VSYS through the onboard /3 divider (T011 calibrates)
 bool power_battery_low();   // battery icon below 15% (D006). T011 stub: always false

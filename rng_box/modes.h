@@ -9,7 +9,7 @@
 #include "input.h"
 #include "settings.h"
 
-enum class ModeId : uint8_t { Coin, BinaryCoin, Die, TwoDice, Card, OneInN, Clock, Life, Battery, Demo, COUNT };
+enum class ModeId : uint8_t { Coin, BinaryCoin, Die, TwoDice, Card, OneInN, Clock, Life, Battery, Demo, Latch, COUNT };
 constexpr uint8_t RNG_MODE_COUNT = 6;  // ModeId 0..5 are the RNG menu entries, in order
 inline bool is_rng_mode(ModeId m) { return (uint8_t)m < RNG_MODE_COUNT; }
 
@@ -46,9 +46,12 @@ const char* action_name(GenAction a, uint8_t slot);  // "flip a coin", ...
 Mode& rng_mode(ModeId id);   // mode_rng.cpp
 Mode& clock_mode();          // mode_clock.cpp
 Mode& life_mode();           // mode_life.cpp
+Mode& latch_mode();         // mode_latch.cpp (T004/T022 latch check, from Settings)
+// A latch test switched the box off: judge this wake, store the result; true = open the page.
+bool latch_test_boot(WakeSource w, bool rtc_ok);
 Mode& battery_mode();        // mode_battery.cpp (T026, from Settings)
 Mode& demo_mode();           // mode_demo.cpp (T025, from Settings)
-inline bool is_settings_mode(ModeId m) { return m == ModeId::Battery || m == ModeId::Demo; }
+inline bool is_settings_mode(ModeId m) { return m == ModeId::Battery || m == ModeId::Demo || m == ModeId::Latch; }
 // Battery test (T026): the power sink is in the expansion slot (open the logger at boot);
 // "B" serial dump of its log.
 bool battery_resume_at_boot();

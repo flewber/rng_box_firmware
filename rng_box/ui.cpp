@@ -25,7 +25,7 @@ uint32_t make_tag(PanelKind k, bool battery_low, uint16_t data) {
 
 const char* const HOME_ITEMS[] = {"RNG", "Clock", "Game of Life"};
 constexpr uint8_t HOME_GEAR = 3;  // cursor index of the gear
-enum SettingsItem : uint8_t { SET_GENERATE, SET_STANDBY, SET_CARD_FLIP, SET_DIAL, SET_BATTERY, SET_DEMOS, SET_STORAGE, SET_ABOUT, SET_COUNT };
+enum SettingsItem : uint8_t { SET_GENERATE, SET_STANDBY, SET_CARD_FLIP, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_STORAGE, SET_ABOUT, SET_COUNT };
 
 Screen screen = Screen::Home;
 Phase phase = Phase::Awake;
@@ -231,6 +231,7 @@ void handle(Event e) {
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
         else if (set_sel == SET_CARD_FLIP) s.card_flip_anim = !s.card_flip_anim;
         else if (set_sel == SET_DIAL) s.dial_reversed = !s.dial_reversed;
+        else if (set_sel == SET_LATCH) { open_mode(ModeId::Latch); return; }      // T004/T022
         else if (set_sel == SET_BATTERY) { open_mode(ModeId::Battery); return; }  // T026
         else if (set_sel == SET_DEMOS) { open_mode(ModeId::Demo); return; }      // T025, T028
         else if (set_sel == SET_STORAGE) { enter_storage(); return; }
@@ -272,6 +273,7 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
       snprintf(lines[SET_CARD_FLIP], 44, "Card flip: %s", s.card_flip_anim ? "on" : "off");
       snprintf(lines[SET_DIAL], 44, "Dial direction: %s", s.dial_reversed ? "reversed" : "normal");
+      snprintf(lines[SET_LATCH], 44, "Latch test");
       snprintf(lines[SET_BATTERY], 44, "Battery test");
       snprintf(lines[SET_DEMOS], 44, "Demos");
       snprintf(lines[SET_STORAGE], 44, "Storage: white + off");
@@ -312,6 +314,14 @@ void standby_poll() {
 void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
   rtc_ok = rtc_ok_;
   restore_panel(tag);
+  // A latch test switched the box off: this wake is its result (before the alarm path,
+  // which would otherwise treat an alarm-test wake as a minute tick).
+  if (latch_test_boot(w, rtc_ok)) {
+    Serial.println("[ui] latch test result");
+    wake(WakeSource::PowerOn);
+    open_mode(ModeId::Latch);
+    return;
+  }
   // The power sink is in the expansion slot (T026): this is a battery test rig, so open
   // the logger at once (a brownout must not end a run). Never with the RTC fitted: then
   // the box boots as usual and the test waits for Settings > Battery test. Checked before

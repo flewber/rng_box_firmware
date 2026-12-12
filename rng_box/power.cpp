@@ -1,10 +1,15 @@
 #include "power.h"
 #include "config.h"
 
+static uint32_t hold_us = 0;
+
 void power_hold() {
   pinMode(cfg::PIN_HOLD, OUTPUT);
   digitalWrite(cfg::PIN_HOLD, HIGH);
+  hold_us = micros();
 }
+
+uint32_t power_hold_us() { return hold_us; }
 
 bool power_usb_present() {
   pinMode(cfg::PIN_VBUS_SENSE, INPUT);
