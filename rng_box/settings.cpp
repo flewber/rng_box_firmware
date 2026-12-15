@@ -39,8 +39,8 @@ void fill(Blob& b, const Settings& s) {
 void sanitize(Settings& s) {
   Settings d;
   settings_defaults(d);
-  if (s.gen_action >= GenAction::COUNT) s.gen_action = d.gen_action;
-  if (s.gen_slot > 15) s.gen_slot = d.gen_slot;
+  if (s.default_action >= DefaultAction::COUNT) s.default_action = d.default_action;
+  if (s.action_slot > 15) s.action_slot = d.action_slot;
   if (s.standby >= StandbyStyle::COUNT) s.standby = d.standby;
   if (s.one_in_n < 1 || s.one_in_n > 999999999) s.one_in_n = d.one_in_n;
   if (s.utc_offset_min < -12 * 60 || s.utc_offset_min > 14 * 60) s.utc_offset_min = d.utc_offset_min;
@@ -50,6 +50,7 @@ void sanitize(Settings& s) {
     s.life_timeout_idx = d.life_timeout_idx;
   if (s.life_dead_edges > 1) s.life_dead_edges = d.life_dead_edges;
   if (s.dial_reversed > 1) s.dial_reversed = 0;
+  if (s.action_always > 1) s.action_always = 0;
   if (s.life_flip_idx >= sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])
     s.life_flip_idx = d.life_flip_idx;
 }
@@ -59,14 +60,14 @@ Settings& settings() { return live; }
 
 void settings_defaults(Settings& s) {
   memset(&s, 0, sizeof s);
-  s.gen_action = GenAction::Coin;      // placeholder until Alec picks one
-  s.gen_slot = 0;
-  s.standby = StandbyStyle::Static;    // lowest drain; Alec may prefer Clock
+  s.default_action = DefaultAction::Coin;  // D027
+  s.action_slot = 0;
+  s.standby = StandbyStyle::Clock;     // D027
   s.card_flip_anim = 1;
   s.one_in_n = 100;                    // D006
-  s.utc_offset_min = 0;                // Q22
-  s.us_dst = 0;                        // Q22
-  s.clock_24h = 0;                     // Q22
+  s.utc_offset_min = -6 * 60;          // D027: US Central
+  s.us_dst = 1;                        // D027
+  s.clock_24h = 0;                     // D027: 12 h
   s.clock_display = 0;
   s.life_cell_px = 4;                  // D016
   s.life_timeout_idx = 3;              // 8 min, D017

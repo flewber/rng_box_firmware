@@ -2,8 +2,8 @@
 // time, Y2038, time big + Y2038 small, Y2038 big + time small. Turning the dial shows the
 // gear (hides 8 s after the last input, as in Life, D016); clicking it opens the clock
 // settings: display, time zone (UTC offset), US daylight saving, 12/24 h, Set time.
-// Generate on the clock page steps to the next display mode (provisional; D006 says
-// Generate acts on the page, and there is nothing random here).
+// Action on the clock page steps to the next display mode when the Action button is mode
+// dependent (D026; Q27 settled). Click does the same.
 // The RTC keeps UTC (D007). Y2038: signed 32-bit Unix time ends at 0x7FFFFFFF
 // (2038-01-19 03:14:07 UTC) and then wraps to 1901-12-13 20:45:52 UTC.
 #include <stdio.h>
@@ -197,7 +197,7 @@ class ClockMode : public Mode {
     gear_shown_ = false;
     read_time();
   }
-  void leave() override { settings_save(); }  // display mode changed by Generate
+  void leave() override { settings_save(); }  // display mode changed by Action
   void generate() override {
     if (page_ != Page::Face) return;
     Settings& s = settings();
@@ -209,7 +209,7 @@ class ClockMode : public Mode {
       case Page::Face:
         if (e == Event::TurnCW || e == Event::TurnCCW) { gear_shown_ = true; return true; }
         if (e == Event::Click && gear_shown_) { page_ = Page::Settings; sel_ = 0; editing_zone_ = false; return true; }
-        return false;  // Click without gear and Generate: next display mode; Back: Home
+        return false;  // Click without gear and Action: next display mode; Back: Home
       case Page::Settings: return settings_event(e);
       case Page::SetTime: {
         int r = editor_.on_event(e);
@@ -299,7 +299,7 @@ class ClockMode : public Mode {
       last_minute_ = -1;  // redraw the face with the new settings
       read_time();
     }
-    return true;  // Generate does nothing here
+    return true;  // Action does nothing here
   }
   void render_settings(GFXcanvas1& c) {
     const Settings& s = settings();

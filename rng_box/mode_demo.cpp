@@ -3,11 +3,11 @@
 // engine. Then the Life-like animations (T028, anim.cpp): random starts from the TRNG, one
 // step per panel update, running until Back or the Life standby timeout; a caption names
 // the animation for the first 6 s.
-//   List page: turn to pick, click or Generate to play.
+//   List page: turn to pick, click or Action to play.
 //   Playing: generation 0 is held for 2 s, then one generation per panel update. If the
 //   demo has a reveal generation (the word appears exactly), that frame is held for 5 s,
 //   then Life carries on until the board settles (period 1 or 2) or 400 generations.
-//   Click or Generate replays, turning plays the next or previous demo, Back returns to
+//   Click or Action replays, turning plays the next or previous demo, Back returns to
 //   the list.
 // Serial: at the reveal and at the end the population and settle generation are printed
 // with the values the generator expected, as a check that the box runs the same rule.
@@ -54,7 +54,7 @@ class DemoMode : public Mode {
       full_next_ = true;
       return true;
     }
-    return false;  // Click, Generate: generate() replays
+    return false;  // Click, Action: generate() replays
   }
 
   void generate() override { start(); }

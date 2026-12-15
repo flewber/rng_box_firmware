@@ -20,11 +20,11 @@ class Mode {
   virtual void enter() {}
   // Page closed (navigation or standby): stop background work, save what must persist.
   virtual void leave() {}
-  // Dial click on the page or the Generate button: act on this page (D006).
+  // Dial click on the page or the Action button: act on this page (D006).
   virtual void generate() = 0;
   // Every input event while the page is open, before the UI's defaults. Return true if
   // consumed (turns, gear overlay, sub-pages, Back inside a sub-page). Unconsumed: Back
-  // returns to the parent screen, Click and Generate call generate(), Hold goes Home.
+  // returns to the parent screen, Click and Action call generate(), Hold goes Home.
   virtual bool on_event(Event e) { (void)e; return false; }
   // Called every loop while the page is open. Return true to request a redraw.
   virtual bool tick(uint32_t now_ms) { (void)now_ms; return false; }
@@ -39,8 +39,8 @@ class Mode {
 };
 
 Mode& mode(ModeId id);
-ModeId mode_for_action(GenAction a);
-const char* action_name(GenAction a, uint8_t slot);  // "flip a coin", ...
+ModeId mode_for_action(DefaultAction a);
+const char* action_name(DefaultAction a, uint8_t slot);  // "flip a coin", ...
 
 // Mode-specific hooks the UI needs outside the mode page.
 Mode& rng_mode(ModeId id);   // mode_rng.cpp
@@ -62,5 +62,5 @@ void battery_ext_toggle();  // serial "L": bench check of the GP14 load board  /
 // minute, the settings and battery_low: it is re-rendered after a cold boot to restore
 // the old-frame RAM for the next partial refresh (T002).
 void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low);
-// Generate action "Life: load slot X": the next Life enter() loads this slot.
+// Default action "Life: load slot X": the next Life enter() loads this slot.
 void life_request_slot(uint8_t slot);

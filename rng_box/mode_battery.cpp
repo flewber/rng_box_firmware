@@ -139,7 +139,7 @@ class BatteryMode : public Mode {
       full_next_ = true;
       return true;
     }
-    if (e == Event::TurnCW || e == Event::TurnCCW || e == Event::Click || e == Event::Generate) {
+    if (e == Event::TurnCW || e == Event::TurnCCW || e == Event::Click || e == Event::Action) {
       return true;  // nothing to select: stray input cannot change the test
     }
     return false;  // Back leaves (logging stops)

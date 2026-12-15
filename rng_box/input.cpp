@@ -19,7 +19,7 @@ struct Button {
 };
 Button buttons[3] = {
   {(uint8_t)cfg::PIN_ENC_SW, BTN_DIAL},
-  {(uint8_t)cfg::PIN_GENERATE, BTN_GENERATE},
+  {(uint8_t)cfg::PIN_ACTION, BTN_ACTION},
   {(uint8_t)cfg::PIN_BACK, BTN_BACK},
 };
 uint8_t held_at_boot = 0;
@@ -52,7 +52,7 @@ void update(Button& b, uint32_t now) {
     if (raw) {
       b.t_down = now;
       b.hold_sent = false;
-      if (!b.suppress && b.mask == BTN_GENERATE) push(Event::Generate);
+      if (!b.suppress && b.mask == BTN_ACTION) push(Event::Action);
       if (!b.suppress && b.mask == BTN_BACK) push(Event::Back);
     } else {
       if (!b.suppress && b.mask == BTN_DIAL && !b.hold_sent) push(Event::Click);
@@ -63,6 +63,13 @@ void update(Button& b, uint32_t now) {
       now - b.t_down >= cfg::DIAL_HOLD_MS) {
     b.hold_sent = true;
     push(Event::Hold);
+  }
+  // D027: holding the Action button 5 s goes to standby. The press itself already sent
+  // Action, so the action runs first; the hold only adds the standby.
+  if (b.down && !b.suppress && b.mask == BTN_ACTION && !b.hold_sent &&
+      now - b.t_down >= cfg::ACTION_HOLD_MS) {
+    b.hold_sent = true;
+    push(Event::ActionHold);
   }
 }
 // Every 2 ms: debounce the buttons, and turn whole dial detents into turn events.
@@ -113,7 +120,7 @@ uint8_t input_raw_buttons() {
 }
 
 WakeSource input_wake_from(uint8_t m) {
-  if (m & BTN_GENERATE) return WakeSource::Generate;
+  if (m & BTN_ACTION) return WakeSource::Action;
   if (m & BTN_DIAL) return WakeSource::Dial;
   if (m & BTN_BACK) return WakeSource::Back;
   return WakeSource::PowerOn;

@@ -1,6 +1,6 @@
 // Latch test (T004 / T022): checks the power latch on the real build, with no meter.
 // Settings > Latch test. Each test switches the box off for real, then judges the wake:
-//   Dial / Generate / Back: HOLD drops; Alec waits until it is off, then taps that button.
+//   Dial / Action / Back: HOLD drops; Alec waits until it is off, then taps that button.
 //   Alarm: the RTC minute alarm is armed; it should wake the box at the next whole minute.
 //   Run all: the four in a row. After each wake the page shows the result and switches off
 //   again 5 s later for the next one (Back cancels).
@@ -32,15 +32,15 @@ constexpr uint32_t NEXT_MS = 5000;  // Run all: pause between tests
 constexpr uint8_t HIST = 4;
 
 enum Kind : uint8_t { K_NONE = 0, K_DIAL, K_GEN, K_BACK, K_ALARM, K_COUNT };
-const char* const KIND_NAME[] = {"", "Dial", "Generate", "Back", "Alarm"};
-const char* const KIND_ASK[] = {"", "tap the dial button.", "tap Generate.", "tap Back.",
+const char* const KIND_NAME[] = {"", "Dial", "Action", "Back", "Alarm"};
+const char* const KIND_ASK[] = {"", "tap the dial button.", "tap the Action button.", "tap Back.",
                                 "wait for the alarm."};
 enum Outcome : uint8_t { O_PASS = 1, O_REBOOT, O_NO_BTN, O_STAYED_ON, O_WRONG_WAKE };
 const char* const OUT_NAME[] = {"", "PASS", "REBOOT", "NO BTN", "STAYED ON", "OTHER WAKE"};
-const char* const WAKE_NAME[] = {"no button", "alarm", "dial", "Generate", "Back"};
+const char* const WAKE_NAME[] = {"no button", "alarm", "dial", "Action", "Back"};
 
 // Options on the page, in order.
-const char* const OPTIONS[] = {"Run all 4", "Dial button", "Generate button", "Back button",
+const char* const OPTIONS[] = {"Run all 4", "Dial button", "Action button", "Back button",
                                "Alarm (next minute)"};
 constexpr uint8_t N_OPT = 5;
 
@@ -267,7 +267,7 @@ bool latch_test_boot(WakeSource w, bool rtc_ok) {
   int64_t now = 0;
   int32_t off = -1;
   if (rtc_ok && g_st.t_off && rtc_read_unix(now)) off = (int32_t)(now - g_st.t_off);
-  WakeSource want = kind == K_DIAL ? WakeSource::Dial : kind == K_GEN ? WakeSource::Generate
+  WakeSource want = kind == K_DIAL ? WakeSource::Dial : kind == K_GEN ? WakeSource::Action
                   : kind == K_BACK ? WakeSource::Back : WakeSource::Alarm;
   Outcome o;
   if (w == want) o = O_PASS;

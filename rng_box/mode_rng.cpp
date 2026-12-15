@@ -79,7 +79,7 @@ class RngMode : public Mode {
       editing_ = true;
       return true;
     }
-    return false;  // click on the result or Generate: new draw; Back: RNG menu
+    return false;  // click on the result or Action: new draw; Back: RNG menu
   }
   void render(GFXcanvas1& c) override {
     if (editing_) {

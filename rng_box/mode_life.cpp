@@ -11,12 +11,12 @@
 //   stats card (D016).
 // - Dial turn shows the gear (bottom right) and the generation count (bottom left), both
 //   hidden 8 s after the last input (D016). Click with the gear shown opens the Life
-//   settings; otherwise click and Generate start a new run.
+//   settings; otherwise click and Action start a new run.
 // - Save slots 0 to F hold the full starting grid, its cell size and its border mode
 //   (D019), as files in the LittleFS area of flash, written only when the user saves.
 // - Random flips (0.6.0): an optional rate of single-cell flips at random TRNG-picked
 //   places. A run that has had a flip never ends by itself (the look-ahead cannot predict
-//   future flips); click or Generate starts a new one.
+//   future flips); click or Action starts a new one.
 #include <LittleFS.h>
 #include "draw.h"
 #include "life_core.h"
@@ -120,12 +120,12 @@ class LifeMode : public Mode {
     switch (page_) {
       case Page::Seeding: return e != Event::Back;  // Back still leaves
       case Page::Card:
-        if (e == Event::Click || e == Event::Generate) { new_run(); return true; }
+        if (e == Event::Click || e == Event::Action) { new_run(); return true; }
         return false;
       case Page::Run:
         if (e == Event::TurnCW || e == Event::TurnCCW) { overlay_until_ = millis() + OVERLAY_MS; return true; }
         if (e == Event::Click && overlay_on()) { page_ = Page::Settings; sel_ = 0; editing_ = false; msg_[0] = 0; return true; }
-        return false;  // click and Generate: new run; Back: Home
+        return false;  // click and Action: new run; Back: Home
       case Page::Settings: return settings_event(e);
     }
     return false;
@@ -373,7 +373,7 @@ class LifeMode : public Mode {
       } else { page_ = Page::Run; full_next_ = true; }
       overlay_until_ = 0;
     }
-    return true;  // Generate does nothing on the settings page
+    return true;  // Action does nothing on the settings page
   }
 
   void end_status(char* out, size_t n) {
@@ -456,7 +456,7 @@ class LifeMode : public Mode {
     draw::text_at(c, line, 14, 150, draw::FONT_SMALL);
     snprintf(line, sizeof line, "RNG Seed %08lX, %d px cells", (unsigned long)id_, geom_.px);
     draw::text_at(c, line, 14, 184, draw::FONT_SMALL);
-    draw::text_centered(c, "click or Generate: new run", 270, draw::FONT_SMALL);
+    draw::text_centered(c, "click or Action: new run", 270, draw::FONT_SMALL);
   }
 
   Geom geom_ = geom_for(4);

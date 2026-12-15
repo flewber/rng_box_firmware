@@ -6,7 +6,7 @@
 
 namespace cfg {
 
-constexpr const char* FW_VERSION = "0.7.2";
+constexpr const char* FW_VERSION = "0.8.0";
 
 // Pin map. Default = the soldered carrier perfboard (planning repo D024, plus D025: HOLD = GP26).
 // Build with -DRNG_BENCH (or #define it above this include) for the old breadboard bench pins.
@@ -18,7 +18,7 @@ constexpr int PIN_EPD_DC = 4, PIN_EPD_RST = 5, PIN_EPD_BUSY = 0;
 constexpr int PIN_RTC_SDA = 14, PIN_RTC_SCL = 15;
 // Inputs, active low, internal pull-ups. ENC_A = KY-040 CLK, ENC_B = KY-040 DT.
 constexpr int PIN_ENC_A = 21, PIN_ENC_B = 20, PIN_ENC_SW = 19;
-constexpr int PIN_GENERATE = 22, PIN_BACK = 13;
+constexpr int PIN_ACTION = 22, PIN_BACK = 13;
 // Power latch (D003, D014, D025): HOLD high keeps the 3.3 V rail on. Latch not fitted yet (2026-12-08).
 constexpr int PIN_HOLD = 26;
 #else
@@ -27,7 +27,7 @@ constexpr int PIN_EPD_SCK = 18, PIN_EPD_MOSI = 19, PIN_EPD_CS = 17;
 constexpr int PIN_EPD_DC = 20, PIN_EPD_RST = 21, PIN_EPD_BUSY = 22;
 constexpr int PIN_RTC_SDA = 6, PIN_RTC_SCL = 7;
 constexpr int PIN_ENC_A = 10, PIN_ENC_B = 11, PIN_ENC_SW = 12;
-constexpr int PIN_GENERATE = 13, PIN_BACK = 14;
+constexpr int PIN_ACTION = 13, PIN_BACK = 14;
 constexpr int PIN_HOLD = 15;
 #endif
 constexpr int SCREEN_W = 400, SCREEN_H = 300;
@@ -41,6 +41,7 @@ constexpr uint32_t IDLE_STANDBY_MS = 10UL * 60UL * 1000UL;  // D006: 10 min, all
 constexpr uint32_t LATCH_OFF_WAIT_MS = 5000;  // latch switch-off takes ~2 to 3 s (D014)
 constexpr uint32_t DEBOUNCE_MS = 20;          // T006 may tune
 constexpr uint32_t DIAL_HOLD_MS = 800;        // dial hold = Home (D006); T006 may tune
+constexpr uint32_t ACTION_HOLD_MS = 5000;     // Action button hold = standby (D027)
 constexpr int ENC_STEPS_PER_DETENT = 4;       // measured on the carrier 2026-12-08: 4 per detent, rest state CLK=DT=1
 // Measured on the carrier 2026-12-08: clockwise gives negative counts with A = CLK, B = DT.
 constexpr bool ENC_CW_IS_NEGATIVE = true;
@@ -50,7 +51,7 @@ constexpr bool ENC_CW_IS_NEGATIVE = true;
 constexpr bool STAY_ON_WITH_USB = true;
 
 // Refresh policy (D015). Menus and RNG results: partial refresh, with a full refresh
-// after this many partials in a row. 0 = never (provisional, Q20).
-constexpr uint32_t UI_PARTIALS_BEFORE_FULL = 0;
+// after this many partials in a row. 0 = never.
+constexpr uint32_t UI_PARTIALS_BEFORE_FULL = 20;  // D027 (Q20)
 
 }  // namespace cfg

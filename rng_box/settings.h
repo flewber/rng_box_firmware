@@ -7,7 +7,7 @@
 #pragma once
 #include <Arduino.h>
 
-enum class GenAction : uint8_t {  // Generate button action (ui-spec section 5)
+enum class DefaultAction : uint8_t {  // Action button default action (ui-spec section 5, D026)
   Coin, BinaryCoin, Die, TwoDice, Card, OneInN, LifeNewSeed, LifeLoadSlot, COUNT
 };
 enum class StandbyStyle : uint8_t { Static, Clock, COUNT };  // D006
@@ -18,13 +18,13 @@ constexpr uint16_t SETTINGS_VERSION = 1;
 
 struct Settings {
   // General (D006)
-  GenAction gen_action;
-  uint8_t gen_slot;           // 0..15, for GenAction::LifeLoadSlot
+  DefaultAction default_action;
+  uint8_t action_slot;           // 0..15, for DefaultAction::LifeLoadSlot
   StandbyStyle standby;
   uint8_t card_flip_anim;     // T008
   uint32_t one_in_n;          // 1..999,999,999, default 100 (T008)
   // Clock (D007, T010)
-  int16_t utc_offset_min;     // Q22: recipient's default not known yet
+  int16_t utc_offset_min;     // default US Central (D027)
   uint8_t us_dst;
   uint8_t clock_24h;
   uint8_t clock_display;      // T010: normal, Y2038, one big + other small
@@ -40,7 +40,8 @@ struct Settings {
   uint8_t life_dead_edges;    // 0 = borders loop round (torus, default); 1 = cells past the edge are dead
   uint8_t life_flip_idx;      // index into LIFE_FLIP_PER100; 0 = off
   uint8_t dial_reversed;      // 0.6.1: 1 = swap the dial's turn direction (0 = as measured)
-  uint8_t reserved[13];       // room to grow without a version bump (must stay zero)
+  uint8_t action_always;      // 0.8.0 (D026): 0 = mode dependent (default), 1 = always the default action
+  uint8_t reserved[12];       // room to grow without a version bump (must stay zero)
 };
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017

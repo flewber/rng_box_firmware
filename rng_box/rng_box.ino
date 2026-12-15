@@ -1,5 +1,5 @@
 // RNG box main firmware (T007 skeleton). Raspberry Pi Pico 2, Waveshare 4.2in V2
-// e-paper, DS3231, KY-040 dial, Generate and Back buttons, hard power latch (D003).
+// e-paper, DS3231, KY-040 dial, Action and Back buttons, hard power latch (D003).
 // No radio hardware or code (D001). Every random value comes from the RP2350 TRNG
 // through trng/ (D018); there is no PRNG anywhere (D019).
 //

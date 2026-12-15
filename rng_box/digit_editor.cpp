@@ -32,7 +32,7 @@ DigitEditor::Result DigitEditor::on_event(Event e) {
       cur_ = cur_ > n_ ? n_ - 1 : cur_ - 1;  // from Reset or Save back to the last digit
       break;
     default:
-      break;  // Generate does nothing while editing
+      break;  // Action does nothing while editing
   }
   return Result::Editing;
 }

@@ -25,7 +25,7 @@ uint32_t make_tag(PanelKind k, bool battery_low, uint16_t data) {
 
 const char* const HOME_ITEMS[] = {"RNG", "Clock", "Game of Life"};
 constexpr uint8_t HOME_GEAR = 3;  // cursor index of the gear
-enum SettingsItem : uint8_t { SET_GENERATE, SET_STANDBY, SET_CARD_FLIP, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_STORAGE, SET_ABOUT, SET_COUNT };
+enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_CARD_FLIP, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_STORAGE, SET_ABOUT, SET_COUNT };
 
 Screen screen = Screen::Home;
 Phase phase = Phase::Awake;
@@ -43,9 +43,9 @@ bool standby_armed = false;  // software standby wakes only after all buttons we
 void render_standby_static(GFXcanvas1& c, bool battery_low) {
   const Settings& s = settings();
   draw::clear(c);
-  draw::arrow_up(c, c.width() / 2, 16);  // the Generate button is on top of the case
+  draw::arrow_up(c, c.width() / 2, 16);  // the Action button is on top of the case
   draw::text_centered(c, "Press to", 150, draw::FONT_MED);
-  draw::text_centered(c, action_name(s.gen_action, s.gen_slot), 200, draw::FONT_MED);
+  draw::text_centered(c, action_name(s.default_action, s.action_slot), 200, draw::FONT_MED);
   draw::status(c, battery_low);
 }
 
@@ -166,11 +166,12 @@ void open_mode(ModeId m) {
   dirty = true;
 }
 
-// Configured Generate action, used from standby, Home and the non-mode screens (D006).
+// Default action (D026): from standby, Home, the menus, and every page when the Action
+// button is set to "always default".
 void run_action() {
   const Settings& s = settings();
-  if (s.gen_action == GenAction::LifeLoadSlot) life_request_slot(s.gen_slot);
-  open_mode(mode_for_action(s.gen_action));
+  if (s.default_action == DefaultAction::LifeLoadSlot) life_request_slot(s.action_slot);
+  open_mode(mode_for_action(s.default_action));
 }
 
 void wake(WakeSource w) {
@@ -180,18 +181,18 @@ void wake(WakeSource w) {
     rtc_scratch_write(0);  // panel content unknown if power is lost while awake
     rtc_clear_alarm_flags();
   }
-  if (w == WakeSource::Generate) run_action();
+  if (w == WakeSource::Action) run_action();
   else go(Screen::Home);
   dirty = true;
 }
 
 void cycle_action(Settings& s) {  // Coin ... LifeNewSeed, then Life slot 0 to F, then Coin
-  if (s.gen_action == GenAction::LifeLoadSlot) {
-    if (s.gen_slot < 15) s.gen_slot++;
-    else { s.gen_action = GenAction::Coin; s.gen_slot = 0; }
+  if (s.default_action == DefaultAction::LifeLoadSlot) {
+    if (s.action_slot < 15) s.action_slot++;
+    else { s.default_action = DefaultAction::Coin; s.action_slot = 0; }
   } else {
-    s.gen_action = (GenAction)((uint8_t)s.gen_action + 1);
-    s.gen_slot = 0;
+    s.default_action = (DefaultAction)((uint8_t)s.default_action + 1);
+    s.action_slot = 0;
   }
 }
 
@@ -200,9 +201,25 @@ void step(uint8_t& sel, uint8_t count, Event e) {
   if (e == Event::TurnCCW && sel > 0) sel--;
 }
 
+// Settings pages that must not be interrupted by the Action button (D026): a stray press
+// or hold must not end a latch or battery test.
+bool on_service_page() {
+  return screen == Screen::ModePage && (cur_mode == ModeId::Battery || cur_mode == ModeId::Latch);
+}
+
 void handle(Event e) {
   if (e == Event::Hold) {  // D006: dial hold = Home, from anywhere
     go(Screen::Home);
+    return;
+  }
+  if (e == Event::ActionHold) {  // D027: Action held 5 s = standby, from anywhere
+    if (!on_service_page()) enter_standby();
+    return;
+  }
+  // D026 "always default": the Action button runs the default action on every page,
+  // mode pages included (the dial click still acts inside the mode).
+  if (e == Event::Action && screen == Screen::ModePage && settings().action_always && !on_service_page()) {
+    run_action();
     return;
   }
   switch (screen) {
@@ -214,19 +231,20 @@ void handle(Event e) {
         else if (home_sel == 2) open_mode(ModeId::Life);
         else { set_sel = 0; go(Screen::Settings); }
       } else if (e == Event::Back) enter_standby();  // D006: Back on Home = standby
-      else if (e == Event::Generate) run_action();
+      else if (e == Event::Action) run_action();
       break;
     case Screen::RngMenu:
       if (e == Event::TurnCW || e == Event::TurnCCW) { step(rng_sel, RNG_MODE_COUNT, e); dirty = true; }
       else if (e == Event::Click) open_mode((ModeId)rng_sel);
       else if (e == Event::Back) go(Screen::Home);
-      else if (e == Event::Generate) run_action();  // Q21
+      else if (e == Event::Action) run_action();  // D026
       break;
     case Screen::Settings: {
       Settings& s = settings();
       if (e == Event::TurnCW || e == Event::TurnCCW) { step(set_sel, SET_COUNT, e); dirty = true; }
       else if (e == Event::Click) {
-        if (set_sel == SET_GENERATE) cycle_action(s);
+        if (set_sel == SET_ACTION) cycle_action(s);
+        else if (set_sel == SET_ACTION_MODE) s.action_always = !s.action_always;
         else if (set_sel == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
         else if (set_sel == SET_CARD_FLIP) s.card_flip_anim = !s.card_flip_anim;
@@ -237,7 +255,7 @@ void handle(Event e) {
         else if (set_sel == SET_STORAGE) { enter_storage(); return; }
         dirty = true;  // About just redraws
       } else if (e == Event::Back) go(Screen::Home);  // saves on leave
-      else if (e == Event::Generate) run_action();  // Q21
+      else if (e == Event::Action) run_action();  // D026
       break;
     }
     case Screen::ModePage: {
@@ -245,7 +263,7 @@ void handle(Event e) {
       if (md.on_event(e)) { dirty = true; break; }
       if (e == Event::Back)
         go(is_rng_mode(cur_mode) ? Screen::RngMenu : is_settings_mode(cur_mode) ? Screen::Settings : Screen::Home);
-      else if (e == Event::Click || e == Event::Generate) { md.generate(); dirty = true; }
+      else if (e == Event::Click || e == Event::Action) { md.generate(); dirty = true; }
       break;
     }
   }
@@ -269,7 +287,8 @@ void render(GFXcanvas1& c) {
     case Screen::Settings: {
       const Settings& s = settings();
       static char lines[SET_COUNT][44];
-      snprintf(lines[SET_GENERATE], 44, "Generate: %s", action_name(s.gen_action, s.gen_slot));
+      snprintf(lines[SET_ACTION], 44, "Action: %s", action_name(s.default_action, s.action_slot));
+      snprintf(lines[SET_ACTION_MODE], 44, "Action in modes: %s", s.action_always ? "default" : "own");
       snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
       snprintf(lines[SET_CARD_FLIP], 44, "Card flip: %s", s.card_flip_anim ? "on" : "off");
       snprintf(lines[SET_DIAL], 44, "Dial direction: %s", s.dial_reversed ? "reversed" : "normal");
@@ -344,7 +363,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 // USB serial debug commands (bench only; the box never sends anything anywhere):
 //   s           dump the frame on the panel: "SCREEN 400 300", 300 hex lines (raw buffer,
 //               rotated 180 degrees like the canvas), "END"; tools/screenshot.py makes a PNG
-//   r l k h b g inject dial right (CW), left (CCW), click, hold, Back, Generate (in standby:
+//   r l k h b g inject dial right (CW), left (CCW), click, hold, Back, Action (in standby:
 //               wake)
 //   B           dump the battery test log as CSV (T026, tools/battery_log.py)
 //   L           toggle the battery test's GP14 load board (bench check)
@@ -357,7 +376,7 @@ static Event serial_debug() {
       case 'k': return Event::Click;
       case 'h': return Event::Hold;
       case 'b': return Event::Back;
-      case 'g': return Event::Generate;
+      case 'g': return Event::Action;
       case 'B': battery_dump(Serial); break;
       case 'L': battery_ext_toggle(); break;
       case 's': {
@@ -379,12 +398,12 @@ static Event serial_debug() {
 
 void ui_loop() {
   if (phase == Phase::Standby) {
-    // Screenshots work in standby. An injected Generate wakes like the Generate button;
+    // Screenshots work in standby. An injected Action wakes like the Action button;
     // any other injected input wakes like the dial.
     Event e = serial_debug();
     if (e != Event::None) {
       Serial.println("[ui] injected wake");
-      wake(e == Event::Generate ? WakeSource::Generate : WakeSource::Dial);
+      wake(e == Event::Action ? WakeSource::Action : WakeSource::Dial);
       return;
     }
     standby_poll();
@@ -400,7 +419,7 @@ void ui_loop() {
     last_input_ms = now;
     handle(e);
     // Debug trace over USB serial (nothing is sent anywhere else).
-    static const char* const EV[] = {"none", "cw", "ccw", "click", "hold", "back", "generate"};
+    static const char* const EV[] = {"none", "cw", "ccw", "click", "hold", "back", "action", "action hold"};
     static const char* const SC[] = {"home", "rng menu", "mode page", "settings"};
     Serial.printf("[ui] %s -> %s%s%s\n", EV[(int)e], phase == Phase::Standby ? "standby" : SC[(int)screen],
                   screen == Screen::ModePage && phase != Phase::Standby ? ": " : "",

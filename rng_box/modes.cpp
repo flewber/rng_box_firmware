@@ -9,28 +9,28 @@ Mode& mode(ModeId id) {
   return rng_mode(id);
 }
 
-ModeId mode_for_action(GenAction a) {
+ModeId mode_for_action(DefaultAction a) {
   switch (a) {
-    case GenAction::Coin: return ModeId::Coin;
-    case GenAction::BinaryCoin: return ModeId::BinaryCoin;
-    case GenAction::Die: return ModeId::Die;
-    case GenAction::TwoDice: return ModeId::TwoDice;
-    case GenAction::Card: return ModeId::Card;
-    case GenAction::OneInN: return ModeId::OneInN;
+    case DefaultAction::Coin: return ModeId::Coin;
+    case DefaultAction::BinaryCoin: return ModeId::BinaryCoin;
+    case DefaultAction::Die: return ModeId::Die;
+    case DefaultAction::TwoDice: return ModeId::TwoDice;
+    case DefaultAction::Card: return ModeId::Card;
+    case DefaultAction::OneInN: return ModeId::OneInN;
     default: return ModeId::Life;
   }
 }
 
-const char* action_name(GenAction a, uint8_t slot) {
+const char* action_name(DefaultAction a, uint8_t slot) {
   static char buf[24];
   switch (a) {
-    case GenAction::Coin: return "flip a coin";
-    case GenAction::BinaryCoin: return "flip a binary coin";
-    case GenAction::Die: return "roll a die";
-    case GenAction::TwoDice: return "roll 2 dice";
-    case GenAction::Card: return "pick a card";
-    case GenAction::OneInN: return "pick 1 in N";
-    case GenAction::LifeNewSeed: return "start a new Life";
+    case DefaultAction::Coin: return "flip a coin";
+    case DefaultAction::BinaryCoin: return "flip a binary coin";
+    case DefaultAction::Die: return "roll a die";
+    case DefaultAction::TwoDice: return "roll 2 dice";
+    case DefaultAction::Card: return "pick a card";
+    case DefaultAction::OneInN: return "pick 1 in N";
+    case DefaultAction::LifeNewSeed: return "start a new Life";
     default:
       snprintf(buf, sizeof buf, "load Life slot %X", slot & 0x0F);
       return buf;
