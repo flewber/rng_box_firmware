@@ -40,9 +40,11 @@ void fmt_time(char* out, size_t n, const char** ampm, const Civil& l) {
 // Big time in condensed seven-segment digits (Alec, 2026-12-08: 50% taller than the first
 // version; normal-width digits would not fit 400 px). AM/PM goes on the date line.
 constexpr float BIG_WF = 0.40f;  // the Y2038 hex digits still use seg_text with this
-// Digit layout for the 180 px time face (Clock settings > Digit layout, 0.9.12). The
-// defaults reproduce the old centred look of "18:88" exactly.
-constexpr draw::SegLayout LAYOUT_DEFAULT = {180, 72, 18, 25, 2};
+// Digit layout for the 180 px time face (Clock settings > Digit layout, 0.9.12). Defaults
+// tuned by Alec on the box, 2026-12-14 (0.9.14): height 180, width 70, digit to digit 25,
+// colon to digit 20, digit to edge 30. "18:88" is then 391 px wide, so the empty left part
+// of the leading 1's cell is off screen; its lit segments are not.
+constexpr draw::SegLayout LAYOUT_DEFAULT = {180, 70, 25, 20, 30};
 draw::SegLayout clock_layout() {
   const Settings& s = settings();
   if (!s.clock_layout_set) return LAYOUT_DEFAULT;
