@@ -428,7 +428,7 @@ class RngMode : public Mode {
   void pop_choose(uint8_t i) {
     if (id_ == ModeId::Dice) settings().dice_count = i + 1; else settings().coin_style = COIN_STYLE_MENU[i];
     settings_save();  // writes flash only if it changed
-    if (id_ == ModeId::Dice) generate();  // a new roll with the new number of dice
+    generate();  // a new flip in the new style, or a new roll with the new number of dice
   }
   void render_gear(GFXcanvas1& c) {
     if (gear_until_ || pop_open_) draw::gear(c, true);
