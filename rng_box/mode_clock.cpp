@@ -45,8 +45,8 @@ constexpr float BIG_WF = 0.40f;  // the Y2038 hex digits still use seg_text with
 // colon to digit 20, digit to edge 30. "18:88" is then 391 px wide, so the empty left part
 // of the leading 1's cell is off screen; its lit segments are not.
 // 0.9.17: Alec's second tuning, with room for AM / PM: 12 h = 170, 65, 23, 18, 51. The 24 h
-// clock (always 4 digits, no AM / PM) has its own layout: provisionally the same digits,
-// centred ("23:59" is 362 px, 19 px each side); Alec to tune.
+// clock (always 4 digits, no AM / PM) has its own layout: the same digits, centred
+// ("23:59" is 362 px, 19 px each side); Alec confirmed it as the 24 h default (0.9.20).
 constexpr draw::SegLayout LAYOUT_DEFAULT = {170, 65, 23, 18, 51};
 constexpr draw::SegLayout LAYOUT24_DEFAULT = {170, 65, 23, 18, 19};
 draw::SegLayout clock_layout() {
@@ -62,7 +62,7 @@ draw::SegLayout clock_layout() {
 // are part of the Digit layout (0.9.16). x, y: from the last digit's bottom-right corner to
 // the letters' top-left.
 struct AmpmLayout { int16_t h, w, mw, x, y, sp; };  // mw: the M's own width (0.9.18)
-constexpr AmpmLayout AMPM_DEFAULT = {17, 14, 14, 11, -15, 3};  // Alec's tuning, 0.9.17
+constexpr AmpmLayout AMPM_DEFAULT = {17, 14, 16, 10, -15, 3};  // Alec's tuning, 0.9.20
 AmpmLayout ampm_layout() {
   const Settings& s = settings();
   if (!s.ampm_set) return AMPM_DEFAULT;
