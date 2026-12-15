@@ -58,7 +58,11 @@ struct Settings {
   uint8_t ampm_set, ampm_h, ampm_w;
   int8_t ampm_x, ampm_y;
   uint8_t ampm_sp;
-  uint8_t reserved2[14];     // room to grow (must stay zero)
+  // 0.9.17: digit layout for the 24 h clock (the clock_* bytes above are the 12 h one).
+  // clock24_set 0 = the built-in 24 h defaults.
+  uint8_t clock24_set, clock24_h, clock24_w, clock24_gap, clock24_cgap, clock24_edge;
+  uint8_t ampm_mw;            // 0.9.18: width of the M (0 = same as ampm_w)
+  uint8_t reserved2[7];      // room to grow (must stay zero)
 };
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017

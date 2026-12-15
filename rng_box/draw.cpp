@@ -268,9 +268,10 @@ void seg_time(GFXcanvas1& c, const char* s, int16_t y, const SegLayout& L) {
   }
 }
 
-void text_boxed(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t w, int16_t h, int16_t sp) {
+void text_boxed(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t w0, int16_t h, int16_t sp, int16_t mw) {
   static GFXcanvas1 g(48, 48);
   for (; *s; s++) {
+    const int16_t w = *s == 'M' && mw > 0 ? mw : w0;
     const char str[2] = {*s, 0};
     int16_t bx, by;
     uint16_t bw, bh;
@@ -281,10 +282,18 @@ void text_boxed(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t w, i
     g.setTextColor(BLACK);
     g.setCursor(-bx, -by);  // the glyph's ink box at 0, 0
     g.print(str);
+    // A and M are symmetric letters: draw the left half (sampled at pixel centres) and
+    // mirror it, so they come out symmetric to the pixel at any width (Alec, 0.9.17).
+    const bool mirror = *s == 'A' || *s == 'M';
+    const int16_t cols = mirror ? (w + 1) / 2 : w;
     if (bw && bh)
       for (int16_t dy = 0; dy < h; dy++)
-        for (int16_t dx = 0; dx < w; dx++)
-          if (!g.getPixel((int16_t)((int32_t)dx * bw / w), (int16_t)((int32_t)dy * bh / h))) c.drawPixel(x + dx, y + dy, BLACK);
+        for (int16_t dx = 0; dx < cols; dx++) {
+          int16_t sx = (int16_t)(((2 * dx + 1) * (int32_t)bw) / (2 * w)), sy = (int16_t)(((2 * dy + 1) * (int32_t)bh) / (2 * h));
+          if (g.getPixel(sx, sy)) continue;
+          c.drawPixel(x + dx, y + dy, BLACK);
+          if (mirror) c.drawPixel(x + w - 1 - dx, y + dy, BLACK);
+        }
     x += w + sp;
   }
 }

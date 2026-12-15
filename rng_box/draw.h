@@ -41,7 +41,8 @@ struct SegLayout { int16_t h, w, gap, cgap, edge; };
 void seg_time(GFXcanvas1& c, const char* s, int16_t y, const SegLayout& L);
 // Text with each letter stretched to a w x h box (from the 24 pt font), letters sp apart,
 // top-left at x, y. For the clock's AM / PM mark, whose size is a setting.
-void text_boxed(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t w, int16_t h, int16_t sp);
+// mw: width of any M (its own setting); -1 = w.
+void text_boxed(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t w, int16_t h, int16_t sp, int16_t mw = -1);
 // 1234567 -> "1,234,567"
 void with_commas(char* out, size_t n, uint32_t v);
 void arrow_up(GFXcanvas1& c, int16_t cx, int16_t tip_y);
