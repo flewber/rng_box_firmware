@@ -49,6 +49,14 @@ class RngMode : public Mode {
   }
   // Card flip (ui-spec 8, setting flip_anim): one partial refresh per frame, so the
   // next frame starts only after the previous one has been drawn.
+  // Animation frames never take the periodic full refresh (D027): a full refresh that falls
+  // due during a flip waits for the final frame, so it never interrupts the motion (0.9.5).
+  Refresh refresh_hint() override {
+    const bool coin = id_ == ModeId::Coin || id_ == ModeId::BinaryCoin;
+    const bool anim = coin ? coin_n_ > 1 && frame_ < coin_n_ - 1
+                    : id_ == ModeId::Card && frame_ < FLIP_FRAMES - 1;
+    return anim ? Refresh::NoFull : Refresh::Auto;
+  }
   bool tick(uint32_t now_ms) override {
     (void)now_ms;
     const bool coin = id_ == ModeId::Coin || id_ == ModeId::BinaryCoin;

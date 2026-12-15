@@ -35,6 +35,7 @@ bool display_present(Refresh hint) {
       partials_since_full >= cfg::UI_PARTIALS_BEFORE_FULL)
     full = true;
   if (full) {
+    Serial.printf("[epd] full refresh after %lu partials\n", (unsigned long)partials_since_full);  // USB debug only
     epd.writeImageForFullRefresh(next_frame.getBuffer(), 0, 0, W, H);
     epd.refresh(false);
     partials_since_full = 0;
