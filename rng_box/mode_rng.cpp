@@ -191,7 +191,8 @@ class RngMode : public Mode {
     t.drawCircle(cx, cy, 78, draw::BLACK);
     t.drawCircle(cx, cy, 77, draw::BLACK);
     if (id_ == ModeId::Coin) draw::text_centered(t, side ? "HEADS" : "TAILS", cy + 13, draw::FONT_MED);
-    else draw::text_centered(t, side ? "1" : "0", cy + 17, draw::FONT_BIG);
+    else if (side) t.fillRect(cx - 6, cy - 45, 12, 90, draw::BLACK);  // binary 1: a vertical bar (Alec, 0.9.4)
+    else { t.fillCircle(cx, cy, 42, draw::BLACK); t.fillCircle(cx, cy, 30, draw::WHITE); }  // binary 0: a ring
   }
 
   void render_coin(GFXcanvas1& c) {
