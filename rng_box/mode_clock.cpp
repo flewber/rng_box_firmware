@@ -50,6 +50,20 @@ draw::SegLayout clock_layout() {
   if (!s.clock_layout_set) return LAYOUT_DEFAULT;
   return {s.clock_h, s.clock_w, s.clock_gap, s.clock_cgap, s.clock_edge};
 }
+// AM / PM just below and to the right of the last digit (Alec, 0.9.15): its right end
+// 22 px past the digit's right edge (kept on screen), baseline 22 px below the digits.
+void ampm_mark(GFXcanvas1& c, const char* ampm, int16_t y, const draw::SegLayout& L) {
+  if (!*ampm) return;
+  int16_t bx, by;
+  uint16_t bw, bh;
+  c.setFont(draw::FONT_SMALL);
+  c.setTextSize(1);
+  c.getTextBounds(ampm, 0, 0, &bx, &by, &bw, &bh);
+  int16_t right = c.width() - L.edge + 22;
+  if (right > c.width() - 3) right = c.width() - 3;
+  draw::text_at(c, ampm, right - (int16_t)bw - bx, y + L.h + 22, draw::FONT_SMALL);
+}
+
 // h: 180 on the time face; other heights scale every value in proportion.
 void big_time(GFXcanvas1& c, const Civil& l, int16_t y, int16_t h) {
   char t[8];
@@ -61,6 +75,7 @@ void big_time(GFXcanvas1& c, const Civil& l, int16_t y, int16_t h) {
     L = {(int16_t)(L.h * k), (int16_t)(L.w * k), (int16_t)(L.gap * k), (int16_t)(L.cgap * k), (int16_t)(L.edge * k)};
   }
   draw::seg_time(c, t, y, L);
+  ampm_mark(c, ampm, y, L);
 }
 
 void date_line(char* out, size_t n, const Civil& l, int64_t utc, bool with_ampm) {
@@ -109,7 +124,7 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
   switch (settings().clock_display % 4) {
     case 0:  // time
       big_time(c, l, 32, 180);
-      date_line(buf, sizeof buf, l, utc, true);
+      date_line(buf, sizeof buf, l, utc, false);  // AM / PM sits under the time
       draw::text_centered(c, buf, 262, draw::FONT_SMALL);
       break;
     case 1: {  // Y2038
@@ -125,7 +140,7 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
     }
     case 2: {  // time big, Y2038 small
       big_time(c, l, 16, 150);
-      date_line(buf, sizeof buf, l, utc, true);
+      date_line(buf, sizeof buf, l, utc, false);  // AM / PM sits under the time
       draw::text_centered(c, buf, 200, draw::FONT_SMALL);
       snprintf(buf, sizeof buf, "0x%08lX", (unsigned long)(uint32_t)utc);
       draw::text_centered(c, buf, 242, draw::FONT_MED);
@@ -323,6 +338,7 @@ class ClockMode : public Mode {
       fmt_time(t, sizeof t, &ampm, civil_from_unix(local_from_utc(last_minute_ * 60)));
     } else snprintf(t, sizeof t, "12:00");
     draw::seg_time(c, t, 32, L);
+    if (!settings().clock_24h) ampm_mark(c, "PM", 32, L);  // as on the face
     char line[48];
     const int16_t vals[5] = {L.h, L.w, L.gap, L.cgap, L.edge};
     if (lf_ <= LF_EDGE) snprintf(line, sizeof line, "%s: %d px", LF_NAMES[lf_], vals[lf_]);
@@ -416,7 +432,8 @@ Mode& clock_mode() { return instance; }
 void clock_render_test(GFXcanvas1& c, const char* t) {
   draw::clear(c);
   draw::seg_time(c, t, 32, clock_layout());
-  draw::text_centered(c, "PM  Mon 14 Dec 2026  UTC-6", 262, draw::FONT_SMALL);
+  ampm_mark(c, "PM", 32, clock_layout());
+  draw::text_centered(c, "Mon 14 Dec 2026  UTC-6", 262, draw::FONT_SMALL);
   Serial.printf("[clock] test %s with the saved digit layout\n", t);
 }
 
