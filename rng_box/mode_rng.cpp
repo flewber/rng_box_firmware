@@ -5,9 +5,70 @@
 // frame, from the side shown before to the new result.
 #include <math.h>
 #include <trng.h>
+#include <Arduino.h>
 #include "digit_editor.h"
 #include "draw.h"
 #include "modes.h"
+
+namespace {
+// Coin face style, preview only (2026-12-14): 0 words, 1 linked list, 2 git. Serial "c"
+// cycles it; not saved, so a reboot goes back to words.
+uint8_t coin_style = 0;
+
+void arrow(GFXcanvas1& t, int16_t x0, int16_t y0, int16_t x1, int16_t y1) {  // 3 px shaft, filled head
+  const float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy), ux = dx / l, uy = dy / l;
+  const int16_t bx = x1 - (int16_t)lroundf(ux * 12), by = y1 - (int16_t)lroundf(uy * 12);
+  for (int k = -1; k <= 1; k++) t.drawLine(x0 - (int16_t)(uy * k), y0 + (int16_t)(ux * k), bx - (int16_t)(uy * k), by + (int16_t)(ux * k), draw::BLACK);
+  t.fillTriangle(x1, y1, bx - (int16_t)lroundf(uy * 7), by + (int16_t)lroundf(ux * 7), bx + (int16_t)lroundf(uy * 7), by - (int16_t)lroundf(ux * 7), draw::BLACK);
+}
+
+void node(GFXcanvas1& t, int16_t x, int16_t y) {  // a list node [data | next], 84 x 36, top left x, y
+  for (int k = 0; k < 3; k++) t.drawRect(x + k, y + k, 84 - 2 * k, 36 - 2 * k, draw::BLACK);
+  t.fillRect(x + 50, y, 3, 36, draw::BLACK);
+  t.fillRect(x + 17, y + 10, 16, 16, draw::BLACK);  // the data
+  t.fillCircle(x + 67, y + 18, 4, draw::BLACK);     // the next pointer
+}
+
+// Linked list: heads = the head pointer into the first node; tails = the last node, whose
+// next pointer is null (drawn as the ground symbol).
+void face_list_head(GFXcanvas1& t, int16_t cx, int16_t cy) {
+  draw::text_centered(t, "head", cy - 32, draw::FONT_MED);
+  arrow(t, cx - 16, cy - 24, cx - 16, cy + 4);
+  node(t, cx - 42, cy + 6);
+  arrow(t, cx + 25, cy + 24, cx + 64, cy + 24);  // more nodes follow
+}
+void face_list_tail(GFXcanvas1& t, int16_t cx, int16_t cy) {
+  node(t, cx - 42, cy - 52);
+  arrow(t, cx + 25, cy - 34, cx + 25, cy + 6);   // next -> null
+  for (int i = 0; i < 3; i++) t.fillRect(cx + 25 - 18 + 6 * i, cy + 10 + 7 * i, 36 - 12 * i, 3, draw::BLACK);
+  draw::text_centered(t, "tail", cy + 58, draw::FONT_MED);
+}
+
+// git: heads = HEAD pointing at the newest commit; tails = "$ tail -f" in a terminal.
+void face_git_head(GFXcanvas1& t, int16_t cx, int16_t cy) {
+  draw::text_centered(t, "HEAD", cy - 14, draw::FONT_MED);
+  const int16_t y = cy + 34;
+  t.fillRect(cx - 54, y - 1, 108, 3, draw::BLACK);
+  for (int i = 0; i < 3; i++) {
+    int16_t x = cx - 48 + 48 * i;
+    t.fillCircle(x, y, 10, draw::BLACK);
+    if (i < 2) t.fillCircle(x, y, 6, draw::WHITE);  // older commits hollow, the newest solid
+  }
+  arrow(t, cx + 48, cy - 6, cx + 48, y - 12);
+}
+void face_git_tail(GFXcanvas1& t, int16_t cx, int16_t cy) {
+  const int16_t x = cx - 62, y = cy - 42, w = 124, h = 84;
+  for (int k = 0; k < 2; k++) t.drawRoundRect(x + k, y + k, w - 2 * k, h - 2 * k, 6, draw::BLACK);
+  t.fillRect(x, y, w, 14, draw::BLACK);  // title bar
+  for (int i = 0; i < 3; i++) t.fillCircle(x + 10 + 10 * i, y + 7, 3, draw::WHITE);
+  draw::text_at(t, "$ tail -f", x + 8, y + 42, draw::FONT_SMALL);
+  t.fillRect(x + 8, y + 52, 70, 3, draw::BLACK);   // log lines scrolling by
+  t.fillRect(x + 8, y + 60, 50, 3, draw::BLACK);
+  t.fillRect(x + 8, y + 68, 12, 10, draw::BLACK);  // cursor
+}
+}  // namespace
+
+void rng_coin_style_cycle() { coin_style = (coin_style + 1) % 3; Serial.printf("[rng] coin style %u\n", coin_style); }
 
 namespace {
 const char* const TITLES[RNG_MODE_COUNT] = {"Coin flip", "Binary coin flip", "Roll a die",
@@ -207,8 +268,11 @@ class RngMode : public Mode {
     t.fillCircle(cx, cy, 86, draw::WHITE);
     t.drawCircle(cx, cy, 78, draw::BLACK);
     t.drawCircle(cx, cy, 77, draw::BLACK);
-    if (id_ == ModeId::Coin) draw::text_centered(t, side ? "HEADS" : "TAILS", cy + 13, draw::FONT_MED);
-    else if (side) t.fillRect(cx - 6, cy - 45, 12, 90, draw::BLACK);  // binary 1: a vertical bar (Alec, 0.9.4)
+    if (id_ == ModeId::Coin) {
+      if (coin_style == 1) side ? face_list_head(t, cx, cy) : face_list_tail(t, cx, cy);
+      else if (coin_style == 2) side ? face_git_head(t, cx, cy) : face_git_tail(t, cx, cy);
+      else draw::text_centered(t, side ? "HEADS" : "TAILS", cy + 13, draw::FONT_MED);
+    } else if (side) t.fillRect(cx - 6, cy - 45, 12, 90, draw::BLACK);  // binary 1: a vertical bar (Alec, 0.9.4)
     else { t.fillCircle(cx, cy, 42, draw::BLACK); t.fillCircle(cx, cy, 30, draw::WHITE); }  // binary 0: a ring
   }
 
