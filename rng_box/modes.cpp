@@ -13,9 +13,9 @@ Mode& mode(ModeId id) {
 ModeId mode_for_action(DefaultAction a) {
   switch (a) {
     case DefaultAction::Coin: return ModeId::Coin;
-    case DefaultAction::BinaryCoin: return ModeId::BinaryCoin;
-    case DefaultAction::Die: return ModeId::Die;
-    case DefaultAction::TwoDice: return ModeId::TwoDice;
+    case DefaultAction::BinaryCoinRetired: return ModeId::Coin;
+    case DefaultAction::Dice:
+    case DefaultAction::TwoDiceRetired: return ModeId::Dice;
     case DefaultAction::Card: return ModeId::Card;
     case DefaultAction::OneInN: return ModeId::OneInN;
     default: return ModeId::Life;
@@ -26,9 +26,9 @@ const char* action_name(DefaultAction a, uint8_t slot) {
   static char buf[24];
   switch (a) {
     case DefaultAction::Coin: return "flip a coin";
-    case DefaultAction::BinaryCoin: return "flip a binary coin";
-    case DefaultAction::Die: return "roll a die";
-    case DefaultAction::TwoDice: return "roll 2 dice";
+    case DefaultAction::BinaryCoinRetired: return "flip a coin";
+    case DefaultAction::Dice:
+    case DefaultAction::TwoDiceRetired: return "roll dice";
     case DefaultAction::Card: return "pick a card";
     case DefaultAction::OneInN: return "pick 1 in N";
     case DefaultAction::LifeNewSeed: return "start a new Life";

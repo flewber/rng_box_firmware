@@ -194,16 +194,19 @@ void wake(WakeSource w) {
 }
 
 // ---------- Settings > Action picker (pop-up list over the Settings menu) ----------
-// Choices in order: Coin ... LifeNewSeed (one each), then Life slot 0 to F.
-constexpr uint8_t PICK_FIXED = (uint8_t)DefaultAction::LifeLoadSlot;  // 7
-constexpr uint8_t PICK_COUNT = PICK_FIXED + 16;                       // 23
+// Choices in order: coin, dice, card, 1 in N, new Life (one each), then Life slot 0 to F.
+const DefaultAction PICK_FIXED_ACTIONS[] = {DefaultAction::Coin, DefaultAction::Dice, DefaultAction::Card,
+                                            DefaultAction::OneInN, DefaultAction::LifeNewSeed};
+constexpr uint8_t PICK_FIXED = sizeof PICK_FIXED_ACTIONS / sizeof PICK_FIXED_ACTIONS[0];  // 5
+constexpr uint8_t PICK_COUNT = PICK_FIXED + 16;                                           // 21
 uint8_t pick_index(const Settings& s) {
-  return s.default_action == DefaultAction::LifeLoadSlot ? PICK_FIXED + (s.action_slot & 0x0F)
-                                                         : (uint8_t)s.default_action;
+  if (s.default_action == DefaultAction::LifeLoadSlot) return PICK_FIXED + (s.action_slot & 0x0F);
+  for (uint8_t i = 0; i < PICK_FIXED; i++) if (PICK_FIXED_ACTIONS[i] == s.default_action) return i;
+  return 0;
 }
 
 void pick_apply(Settings& s, uint8_t i) {
-  if (i < PICK_FIXED) { s.default_action = (DefaultAction)i; s.action_slot = 0; }
+  if (i < PICK_FIXED) { s.default_action = PICK_FIXED_ACTIONS[i]; s.action_slot = 0; }
   else { s.default_action = DefaultAction::LifeLoadSlot; s.action_slot = i - PICK_FIXED; }
 }
 

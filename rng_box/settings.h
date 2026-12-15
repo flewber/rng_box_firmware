@@ -8,7 +8,9 @@
 #include <Arduino.h>
 
 enum class DefaultAction : uint8_t {  // Action button default action (ui-spec section 5, D026)
-  Coin, BinaryCoin, Die, TwoDice, Card, OneInN, LifeNewSeed, LifeLoadSlot, COUNT
+  // Values are stored: never renumber. 0.9.9 merged the coins and the dice (D030); the
+  // retired values are mapped to Coin and Dice when settings load.
+  Coin, BinaryCoinRetired, Dice, TwoDiceRetired, Card, OneInN, LifeNewSeed, LifeLoadSlot, COUNT
 };
 // Coin faces (Coin flip page gear, Alec 2026-12-14). Stored values; the menu order is
 // Text, Binary, Linked list, Terminal.
@@ -45,7 +47,8 @@ struct Settings {
   uint8_t dial_reversed;      // 0.6.1: 1 = swap the dial's turn direction (0 = as measured)
   uint8_t action_always;      // 0.8.0 (D026): 0 = mode dependent (default), 1 = always the default action
   uint8_t coin_style;         // 0.9.8: CoinStyle; 0 = linked list (the default)
-  uint8_t reserved[11];       // room to grow without a version bump (must stay zero)
+  uint8_t dice_count;         // 0.9.9: 1..6 dice on Roll dice, default 2 (0 in older settings = 2)
+  uint8_t reserved[10];       // room to grow without a version bump (must stay zero)
 };
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017

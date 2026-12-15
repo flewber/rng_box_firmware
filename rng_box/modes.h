@@ -9,8 +9,8 @@
 #include "input.h"
 #include "settings.h"
 
-enum class ModeId : uint8_t { Coin, BinaryCoin, Die, TwoDice, Card, OneInN, Clock, Life, Battery, Demo, Latch, Sim, COUNT };
-constexpr uint8_t RNG_MODE_COUNT = 6;  // ModeId 0..5 are the RNG menu entries, in order
+enum class ModeId : uint8_t { Coin, Dice, Card, OneInN, Clock, Life, Battery, Demo, Latch, Sim, COUNT };
+constexpr uint8_t RNG_MODE_COUNT = 4;  // ModeId 0..3 are the RNG menu entries, in order
 inline bool is_rng_mode(ModeId m) { return (uint8_t)m < RNG_MODE_COUNT; }
 
 class Mode {

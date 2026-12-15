@@ -52,6 +52,9 @@ void sanitize(Settings& s) {
   if (s.dial_reversed > 1) s.dial_reversed = 0;
   if (s.action_always > 1) s.action_always = 0;
   if (s.coin_style >= COIN_STYLE_COUNT) s.coin_style = COIN_LIST;
+  if (s.dice_count < 1 || s.dice_count > 6) s.dice_count = 2;
+  if (s.default_action == DefaultAction::BinaryCoinRetired) s.default_action = DefaultAction::Coin;
+  if (s.default_action == DefaultAction::TwoDiceRetired) s.default_action = DefaultAction::Dice;
   if (s.life_flip_idx >= sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])
     s.life_flip_idx = d.life_flip_idx;
 }
@@ -66,6 +69,7 @@ void settings_defaults(Settings& s) {
   s.standby = StandbyStyle::Clock;     // D027
   s.flip_anim = 1;
   s.coin_style = COIN_LIST;
+  s.dice_count = 2;                    // D030
   s.one_in_n = 100;                    // D006
   s.utc_offset_min = -6 * 60;          // D027: US Central
   s.us_dst = 1;                        // D027
@@ -101,5 +105,7 @@ bool settings_save() {
   fill(b, live);
   if (memcmp(EEPROM.getConstDataPtr(), &b, sizeof b) == 0) return true;  // unchanged
   EEPROM.put(0, b);
-  return EEPROM.commit();
+  bool ok = EEPROM.commit();
+  Serial.printf("[settings] saved to flash: %s\n", ok ? "ok" : "FAILED");  // USB debug only
+  return ok;
 }

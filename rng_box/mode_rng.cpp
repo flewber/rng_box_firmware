@@ -41,10 +41,18 @@ void face_list_tail(GFXcanvas1& t, int16_t cx, int16_t cy) {
   draw::text_centered(t, "tail", cy + 58, draw::FONT_MED);
 }
 
-// Terminal: the Unix commands head and tail as a shell prompt, in a monospaced font
-// (Alec: no window, just the text).
-void face_terminal(GFXcanvas1& t, int16_t cy, const char* cmd) {
-  draw::text_centered(t, cmd, cy + 8, &FreeMonoBold12pt7b);
+// Terminal, in a monospaced font with no window (Alec): heads = "$ git diff" / "HEAD"
+// over two lines, left-aligned like a wrapped command with HEAD under "git"; tails =
+// "$ tail -f". FreeMonoBold12pt7b advances 14 px a character.
+void face_terminal(GFXcanvas1& t, int16_t cx, int16_t cy, bool heads) {
+  const GFXfont* f = &FreeMonoBold12pt7b;
+  if (heads) {
+    const int16_t x0 = cx - 70;  // 10 characters wide
+    draw::text_at(t, "$ git diff", x0, cy - 4, f);
+    draw::text_at(t, "HEAD", x0 + 2 * 14, cy + 22, f);
+  } else {
+    draw::text_centered(t, "$ tail -f", cy + 8, f);
+  }
 }
 
 const char* const COIN_STYLE_NAMES[COIN_STYLE_COUNT] = {"Linked list", "Text", "Binary", "Terminal"};
@@ -53,8 +61,8 @@ constexpr uint32_t GEAR_MS = 8000;  // the gear hides 8 s after the last input, 
 }  // namespace
 
 namespace {
-const char* const TITLES[RNG_MODE_COUNT] = {"Coin flip", "Binary coin flip", "Roll a die",
-                                            "Roll 2 dice", "Pick a card", "1 in N"};
+const char* const TITLES[RNG_MODE_COUNT] = {"Coin flip", "Roll dice", "Pick a card", "1 in N"};
+const char* const DICE_NAMES[6] = {"1 die", "2 dice", "3 dice", "4 dice", "5 dice", "6 dice"};
 const char* const RANK_SHORT[13] = {"2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"};
 const char* const RANK_LONG[13] = {"Two", "Three", "Four", "Five", "Six", "Seven", "Eight",
                                    "Nine", "Ten", "Jack", "Queen", "King", "Ace"};
@@ -75,15 +83,15 @@ class RngMode : public Mode {
   void generate() override {
     cleanup_check_ = cleanup_now_ = cleanup_used_ = false;
     switch (id_) {
-      case ModeId::Coin:
-      case ModeId::BinaryCoin: {
+      case ModeId::Coin: {
         const uint32_t prev = a_;
         a_ = trng_uniform(2);
         coin_plan(prev);
         break;
       }
-      case ModeId::Die: a_ = trng_uniform(6) + 1; break;
-      case ModeId::TwoDice: a_ = trng_uniform(6) + 1; b_ = trng_uniform(6) + 1; break;
+      case ModeId::Dice:
+        for (uint8_t i = 0; i < 6; i++) dice_[i] = i < dice_n() ? trng_uniform(6) + 1 : 0;
+        break;
       case ModeId::Card:
         a_ = trng_uniform(52);  // rank = a % 13, suit = a / 13
         frame_ = settings().flip_anim ? 0 : FLIP_FRAMES - 1;
@@ -100,7 +108,7 @@ class RngMode : public Mode {
   // update of the finished picture (0.9.6, Alec: an inverted last frame looks odd).
   Refresh refresh_hint() override {
     if (cleanup_now_) { cleanup_now_ = false; return Refresh::Full; }
-    const bool coin = id_ == ModeId::Coin || id_ == ModeId::BinaryCoin;
+    const bool coin = id_ == ModeId::Coin;
     const bool animated = coin ? coin_n_ > 1 : id_ == ModeId::Card && settings().flip_anim;
     if (!animated) return Refresh::Auto;
     const uint8_t last = coin ? coin_n_ - 1 : FLIP_FRAMES - 1;
@@ -114,7 +122,7 @@ class RngMode : public Mode {
       if (display_full_due()) { cleanup_now_ = true; return true; }
     }
     (void)now_ms;
-    const bool coin = id_ == ModeId::Coin || id_ == ModeId::BinaryCoin;
+    const bool coin = id_ == ModeId::Coin;
     const uint8_t last = coin ? coin_n_ - 1 : FLIP_FRAMES - 1;
     if (!(coin || id_ == ModeId::Card) || frame_ >= last || !rendered_) return false;
     frame_++;
@@ -122,7 +130,7 @@ class RngMode : public Mode {
     return true;
   }
   bool on_event(Event e) override {
-    if (id_ == ModeId::Coin) return coin_event(e);
+    if (id_ == ModeId::Coin || id_ == ModeId::Dice) return gear_event(e);
     if (id_ != ModeId::OneInN) return false;
     if (editing_) {
       switch (editor_.on_event(e)) {
@@ -165,27 +173,8 @@ class RngMode : public Mode {
     draw::title(c, title());
     char buf[40];
     switch (id_) {
-      case ModeId::Coin:
-      case ModeId::BinaryCoin:
-        render_coin(c);
-        if (id_ == ModeId::Coin && gear_until_) draw::gear(c, true);
-        if (id_ == ModeId::Coin && pop_open_) {
-          const char* items[COIN_STYLE_COUNT];
-          int mark = -1;
-          for (uint8_t i = 0; i < COIN_STYLE_COUNT; i++) {
-            items[i] = COIN_STYLE_NAMES[COIN_STYLE_MENU[i]];
-            if (COIN_STYLE_MENU[i] == settings().coin_style) mark = i;
-          }
-          draw::popup(c, items, COIN_STYLE_COUNT, pop_sel_, mark);
-        }
-        break;
-      case ModeId::Die:
-        draw::die(c, (c.width() - 160) / 2, 80, 160, a_);
-        break;
-      case ModeId::TwoDice:
-        draw::die(c, 35, 80, 150, a_);
-        draw::die(c, 215, 80, 150, b_);
-        break;
+      case ModeId::Coin: render_coin(c); break;
+      case ModeId::Dice: render_dice(c); break;
       case ModeId::Card: render_card(c); break;
       default: {
         char num[16], mx[16];
@@ -198,7 +187,13 @@ class RngMode : public Mode {
         break;
       }
     }
-    snprintf(buf, sizeof buf, "draw %lu", (unsigned long)count_);  // shows a repeat is a new draw
+    if (id_ == ModeId::Coin || id_ == ModeId::Dice) render_gear(c);
+    if (id_ == ModeId::Dice && dice_n() > 1) {  // total of the dice
+      unsigned t = 0;
+      for (uint8_t i = 0; i < dice_n(); i++) t += dice_[i];
+      snprintf(buf, sizeof buf, "draw %lu, total %u", (unsigned long)count_, t);
+    } else
+      snprintf(buf, sizeof buf, "draw %lu", (unsigned long)count_);  // shows a repeat is a new draw
     draw::text_at(c, buf, 12, 288, draw::FONT_SMALL);
   }
 
@@ -266,9 +261,9 @@ class RngMode : public Mode {
     t.fillCircle(cx, cy, 86, draw::WHITE);
     t.drawCircle(cx, cy, 78, draw::BLACK);
     t.drawCircle(cx, cy, 77, draw::BLACK);
-    const uint8_t style = id_ == ModeId::BinaryCoin ? COIN_BINARY : settings().coin_style;
+    const uint8_t style = settings().coin_style;
     if (style == COIN_LIST) side ? face_list_head(t, cx, cy) : face_list_tail(t, cx, cy);
-    else if (style == COIN_TERMINAL) face_terminal(t, cy, side ? "$ head" : "$ tail -f");
+    else if (style == COIN_TERMINAL) face_terminal(t, cx, cy, side);
     else if (style == COIN_TEXT) draw::text_centered(t, side ? "HEADS" : "TAILS", cy + 13, draw::FONT_MED);
     else if (side) t.fillRect(cx - 6, cy - 45, 12, 90, draw::BLACK);  // binary 1: a vertical bar (Alec, 0.9.4)
     else { t.fillCircle(cx, cy, 42, draw::BLACK); t.fillCircle(cx, cy, 30, draw::WHITE); }  // binary 0: a ring
@@ -353,6 +348,25 @@ class RngMode : public Mode {
   static constexpr int16_t COIN_T = 16;  // thickness in px (thicker than real, to show the grooves)
   static constexpr int16_t COIN_R = 92;
 
+  static uint8_t dice_n() { uint8_t n = settings().dice_count; return n >= 1 && n <= 6 ? n : 2; }
+  // 1 or 2 dice large in a row; 3 in a row; 4 to 6 in two rows (top row first), kept clear
+  // of the gear in the bottom right corner.
+  void render_dice(GFXcanvas1& c) const {
+    const uint8_t n = dice_n();
+    const int16_t W = c.width();
+    if (n == 1) { draw::die(c, (W - 160) / 2, 80, 160, dice_[0]); return; }
+    if (n == 2) { draw::die(c, 35, 80, 150, dice_[0]); draw::die(c, 215, 80, 150, dice_[1]); return; }
+    if (n == 3) { for (int i = 0; i < 3; i++) draw::die(c, 15 + i * 130, 100, 110, dice_[i]); return; }
+    const int16_t s = 94, g = 18;
+    const uint8_t top = n == 4 ? 2 : 3, bottom = n - top;
+    for (uint8_t i = 0; i < n; i++) {
+      const bool row2 = i >= top;
+      const uint8_t k = row2 ? bottom : top, j = row2 ? i - top : i;
+      const int16_t x0 = (W - (k * s + (k - 1) * g)) / 2;
+      draw::die(c, x0 + j * (s + g), row2 ? 154 : 54, s, dice_[i]);
+    }
+  }
+
   static void card_outline(GFXcanvas1& t) {
     t.fillScreen(draw::WHITE);
     t.fillRoundRect(0, 0, CW, CH, 12, draw::BLACK);
@@ -395,24 +409,44 @@ class RngMode : public Mode {
   }
 
   ModeId id_;
-  uint32_t a_ = 0, b_ = 0, count_ = 0;
+  uint32_t a_ = 0, count_ = 0;
+  uint8_t dice_[6] = {};
   bool gear_focus_ = false, editing_ = false, rendered_ = false;
   bool cleanup_used_ = false, pop_open_ = false;
   uint32_t gear_until_ = 0;
   uint8_t pop_sel_ = 0;
 
-  // Coin flip page: turning shows the gear; click on it opens the coin style list
-  // (Text, Binary, Linked list, Terminal). Without the gear, click and Action flip.
-  bool coin_event(Event e) {
+  // Coin flip and Roll dice pages: turning shows the gear; click on it opens a pop-up list
+  // (coin: Text, Binary, Linked list, Terminal; dice: 1 to 6 dice). Without the gear,
+  // click and Action draw again.
+  uint8_t pop_count() const { return id_ == ModeId::Coin ? COIN_STYLE_COUNT : 6; }
+  uint8_t pop_current() const {
+    if (id_ == ModeId::Dice) return dice_n() - 1;
+    for (uint8_t i = 0; i < COIN_STYLE_COUNT; i++) if (COIN_STYLE_MENU[i] == settings().coin_style) return i;
+    return 0;
+  }
+  void pop_choose(uint8_t i) {
+    if (id_ == ModeId::Dice) settings().dice_count = i + 1; else settings().coin_style = COIN_STYLE_MENU[i];
+    settings_save();  // writes flash only if it changed
+    if (id_ == ModeId::Dice) generate();  // a new roll with the new number of dice
+  }
+  void render_gear(GFXcanvas1& c) {
+    if (gear_until_ || pop_open_) draw::gear(c, true);
+    if (!pop_open_) return;
+    const char* items[6];
+    for (uint8_t i = 0; i < pop_count(); i++)
+      items[i] = id_ == ModeId::Coin ? COIN_STYLE_NAMES[COIN_STYLE_MENU[i]] : DICE_NAMES[i];
+    draw::popup(c, items, pop_count(), pop_sel_, pop_current());
+  }
+  bool gear_event(Event e) {
     const bool turn = e == Event::TurnCW || e == Event::TurnCCW;
     if (pop_open_) {
-      if (e == Event::TurnCW && pop_sel_ + 1 < COIN_STYLE_COUNT) pop_sel_++;
+      if (e == Event::TurnCW && pop_sel_ + 1 < pop_count()) pop_sel_++;
       else if (e == Event::TurnCCW && pop_sel_ > 0) pop_sel_--;
       else if (e == Event::Click) {
-        settings().coin_style = COIN_STYLE_MENU[pop_sel_];
-        settings_save();  // writes flash only if the style changed
         pop_open_ = false;
         gear_until_ = 0;
+        pop_choose(pop_sel_);
       } else if (e == Event::Back) { pop_open_ = false; gear_until_ = millis() + GEAR_MS; }
       else if (e != Event::Action) return false;  // Hold, ActionHold: as usual
       return true;
@@ -420,8 +454,7 @@ class RngMode : public Mode {
     if (turn) { gear_until_ = millis() + GEAR_MS; if (!gear_until_) gear_until_ = 1; return true; }
     if (e == Event::Click && gear_until_) {
       pop_open_ = true;
-      pop_sel_ = 0;
-      for (uint8_t i = 0; i < COIN_STYLE_COUNT; i++) if (COIN_STYLE_MENU[i] == settings().coin_style) pop_sel_ = i;
+      pop_sel_ = pop_current();
       return true;
     }
     return false;  // click without the gear, or Action: flip; Back: the menu
@@ -431,8 +464,8 @@ class RngMode : public Mode {
   DigitEditor editor_;
 };
 
-RngMode modes[RNG_MODE_COUNT] = {RngMode(ModeId::Coin), RngMode(ModeId::BinaryCoin), RngMode(ModeId::Die),
-                                 RngMode(ModeId::TwoDice), RngMode(ModeId::Card), RngMode(ModeId::OneInN)};
+RngMode modes[RNG_MODE_COUNT] = {RngMode(ModeId::Coin), RngMode(ModeId::Dice), RngMode(ModeId::Card),
+                                 RngMode(ModeId::OneInN)};
 }  // namespace
 
 Mode& rng_mode(ModeId id) { return modes[(uint8_t)id < RNG_MODE_COUNT ? (uint8_t)id : 0]; }
