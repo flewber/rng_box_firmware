@@ -247,7 +247,12 @@ bool on_service_page() {
 }
 
 void handle(Event e) {
-  if (e == Event::Hold) {  // D006: dial hold = Home, from anywhere
+  if (e == Event::Hold) {  // D006: dial hold = Home, from anywhere, unless the page uses it
+    if (screen == Screen::ModePage && mode(cur_mode).takes_hold()) {
+      mode(cur_mode).on_event(e);
+      dirty = true;
+      return;
+    }
     go(Screen::Home);
     return;
   }

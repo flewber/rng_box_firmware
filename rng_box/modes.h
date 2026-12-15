@@ -32,6 +32,9 @@ class Mode {
   // Refresh hint for the redraw about to happen, asked once per redraw (D015). Life:
   // Full when a new seed starts, NoFull for animation frames.
   virtual Refresh refresh_hint() { return Refresh::Auto; }
+  // True while the page uses a dial hold itself (it then reaches on_event as Event::Hold);
+  // otherwise a dial hold goes Home (D006).
+  virtual bool takes_hold() const { return false; }
   // Idle time before auto-standby (D006: 10 min; Life has its own setting, D017).
   virtual uint32_t idle_timeout_ms() const { return cfg::IDLE_STANDBY_MS; }
   // D015: leaving Life ends with a full refresh.

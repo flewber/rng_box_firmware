@@ -281,6 +281,9 @@ class ClockMode : public Mode {
 
  private:
   enum class Page : uint8_t { Face, Settings, SetTime, Layout };
+ public:
+  bool takes_hold() const override { return page_ == Page::Layout && lf_ == LF_RESET; }
+ private:
 
   bool layout_event(Event e) {
     Settings& s = settings();
@@ -299,8 +302,9 @@ class ClockMode : public Mode {
     } else if (turn && lf_ == LF_SAMPLE) {
       sample_ = (sample_ + (d > 0 ? 1 : 2)) % 3;
     } else if (e == Event::Click) {
-      if (lf_ == LF_RESET) s.clock_layout_set = 0;  // back to the defaults, then on to Height
-      lf_ = (lf_ + 1) % LF_COUNT;
+      lf_ = (lf_ + 1) % LF_COUNT;  // Reset: click only loops back to Height
+    } else if (e == Event::Hold && lf_ == LF_RESET) {
+      s.clock_layout_set = 0;  // hold: back to the defaults
     } else if (e == Event::Back) {
       settings_save();
       page_ = Page::Settings;
@@ -321,7 +325,7 @@ class ClockMode : public Mode {
     const int16_t vals[5] = {L.h, L.w, L.gap, L.cgap, L.edge};
     if (lf_ <= LF_EDGE) snprintf(line, sizeof line, "%s: %d px", LF_NAMES[lf_], vals[lf_]);
     else if (lf_ == LF_SAMPLE) snprintf(line, sizeof line, "Sample: %s", SAMPLES[sample_]);
-    else snprintf(line, sizeof line, "Reset to defaults: click");
+    else snprintf(line, sizeof line, "Reset to defaults: hold");
     draw::text_at(c, line, 8, 22, draw::FONT_SMALL);
     snprintf(line, sizeof line, "%d/%d", lf_ + 1, LF_COUNT);
     draw::text_at(c, line, c.width() - 44, 22, draw::FONT_SMALL);
