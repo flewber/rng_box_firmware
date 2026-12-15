@@ -32,6 +32,8 @@ Phase phase = Phase::Awake;
 ModeId cur_mode = ModeId::Coin;
 uint8_t home_sel = 0, rng_sel = 0, set_sel = 0;
 bool dirty = true;
+bool picker_open = false;  // Settings > Action pop-up list
+uint8_t picker_sel = 0;
 Refresh pending_hint = Refresh::Auto;
 uint32_t last_input_ms = 0, last_alarm_poll_ms = 0;
 uint32_t panel_tag = 0;
@@ -118,6 +120,7 @@ void leave_current() {
 }
 
 void enter_standby() {
+  picker_open = false;
   leave_current();
   screen = Screen::Home;  // where the next button wake lands
   home_sel = 0;
@@ -139,6 +142,7 @@ void enter_standby() {
 
 // D015 storage: all-white screen, no alarm, power off.
 void enter_storage() {
+  picker_open = false;
   leave_current();
   screen = Screen::Home;
   home_sel = 0;
@@ -152,6 +156,7 @@ void enter_storage() {
 // ---------- navigation ----------
 
 void go(Screen s) {
+  picker_open = false;
   leave_current();
   screen = s;
   dirty = true;
@@ -186,14 +191,61 @@ void wake(WakeSource w) {
   dirty = true;
 }
 
-void cycle_action(Settings& s) {  // Coin ... LifeNewSeed, then Life slot 0 to F, then Coin
-  if (s.default_action == DefaultAction::LifeLoadSlot) {
-    if (s.action_slot < 15) s.action_slot++;
-    else { s.default_action = DefaultAction::Coin; s.action_slot = 0; }
-  } else {
-    s.default_action = (DefaultAction)((uint8_t)s.default_action + 1);
-    s.action_slot = 0;
+// ---------- Settings > Action picker (pop-up list over the Settings menu) ----------
+// Choices in order: Coin ... LifeNewSeed (one each), then Life slot 0 to F.
+constexpr uint8_t PICK_FIXED = (uint8_t)DefaultAction::LifeLoadSlot;  // 7
+constexpr uint8_t PICK_COUNT = PICK_FIXED + 16;                       // 23
+uint8_t pick_index(const Settings& s) {
+  return s.default_action == DefaultAction::LifeLoadSlot ? PICK_FIXED + (s.action_slot & 0x0F)
+                                                         : (uint8_t)s.default_action;
+}
+
+void pick_apply(Settings& s, uint8_t i) {
+  if (i < PICK_FIXED) { s.default_action = (DefaultAction)i; s.action_slot = 0; }
+  else { s.default_action = DefaultAction::LifeLoadSlot; s.action_slot = i - PICK_FIXED; }
+}
+
+void render_picker(GFXcanvas1& c) {
+  const int16_t x = 96, y = 40, w = 296, row = 34, rows = 7;
+  const int16_t h = rows * row + 16;
+  c.fillRect(x, y, w, h, draw::WHITE);
+  c.drawRect(x, y, w, h, draw::BLACK);
+  c.drawRect(x + 1, y + 1, w - 2, h - 2, draw::BLACK);
+  c.drawRect(x + 2, y + 2, w - 4, h - 4, draw::BLACK);
+  uint8_t first = 0;  // keep the cursor on screen, one row of context where possible
+  if (picker_sel >= rows - 1) first = picker_sel - (rows - 2);
+  if (first + rows > PICK_COUNT) first = PICK_COUNT - rows;
+  const uint8_t current = pick_index(settings());
+  for (uint8_t i = first; i < first + rows; i++) {
+    int16_t ry = y + 8 + (i - first) * row;
+    Settings tmp{};
+    pick_apply(tmp, i);
+    if (i == current) c.fillCircle(x + 18, ry + 16, 5, draw::BLACK);  // the saved choice
+    draw::text_at(c, action_name(tmp.default_action, tmp.action_slot), x + 32, ry + 24, draw::FONT_SMALL);
+    if (i == picker_sel) {
+      c.drawRect(x + 8, ry, w - 16 - 14, row - 4, draw::BLACK);
+      c.drawRect(x + 9, ry + 1, w - 18 - 14, row - 6, draw::BLACK);
+    }
   }
+  // Scroll bar on the right edge: where the visible rows sit in the whole list.
+  const int16_t bx = x + w - 14, by = y + 8, bh = rows * row - 4;
+  c.drawRect(bx, by, 6, bh, draw::BLACK);
+  int16_t th = bh * rows / PICK_COUNT;
+  int16_t ty = by + (int32_t)(bh - th) * first / (PICK_COUNT - rows);
+  c.fillRect(bx, ty, 6, th, draw::BLACK);
+}
+
+// True if the picker took the event. Turn: move; click: choose and close; Back: close
+// unchanged. The Action button does nothing here (no surprise action mid-choice).
+bool picker_event(Event e) {
+  if (!picker_open) return false;
+  if (e == Event::TurnCW && picker_sel + 1 < PICK_COUNT) picker_sel++;
+  else if (e == Event::TurnCCW && picker_sel > 0) picker_sel--;
+  else if (e == Event::Click) { pick_apply(settings(), picker_sel); picker_open = false; }
+  else if (e == Event::Back) picker_open = false;
+  else if (e != Event::Action) return false;  // Hold, ActionHold: handled as usual
+  dirty = true;
+  return true;
 }
 
 void step(uint8_t& sel, uint8_t count, Event e) {
@@ -241,9 +293,10 @@ void handle(Event e) {
       break;
     case Screen::Settings: {
       Settings& s = settings();
+      if (picker_event(e)) break;
       if (e == Event::TurnCW || e == Event::TurnCCW) { step(set_sel, SET_COUNT, e); dirty = true; }
       else if (e == Event::Click) {
-        if (set_sel == SET_ACTION) cycle_action(s);
+        if (set_sel == SET_ACTION) { picker_open = true; picker_sel = pick_index(s); }
         else if (set_sel == SET_ACTION_MODE) s.action_always = !s.action_always;
         else if (set_sel == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
@@ -301,6 +354,7 @@ void render(GFXcanvas1& c) {
       for (uint8_t i = 0; i < SET_COUNT; i++) items[i] = lines[i];
       draw::title(c, "Settings");
       draw::menu(c, items, SET_COUNT, set_sel, 60);
+      if (picker_open) render_picker(c);
       break;
     }
     case Screen::ModePage:
