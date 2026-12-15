@@ -168,10 +168,12 @@ class RngMode : public Mode {
   // is the angle of the coin's tilt axis on screen, how open it is (k: 0 = edge on,
   // 1 = flat) and, once open, which side faces up. Every flip has the same 6 frames
   // (about 3 s), so its length says nothing about the result.
-  struct CoinFrame { float deg, k; };
+  // ta: the angle the face's text sits at on screen, kept near upright (Alec, 0.9.3), apart
+  // from the tilt axis, which can point anywhere.
+  struct CoinFrame { float deg, k, ta; };
   static constexpr uint8_t COIN_FRAMES = 6;
   static constexpr CoinFrame COIN_SEQ[COIN_FRAMES] = {
-      {0, 0.06f}, {60, 0.06f}, {120, 0.06f}, {165, 0.3f}, {205, 0.65f}, {0, 1.0f}};
+      {0, 0.06f, 0}, {60, 0.06f, 0}, {120, 0.06f, 0}, {165, 0.3f, -20}, {205, 0.65f, -8}, {0, 1.0f, 0}};
   uint8_t coin_n_ = 1;
 
   void coin_plan(uint32_t prev) {
@@ -200,6 +202,7 @@ class RngMode : public Mode {
     coin_face(face, a_ & 1);
     const float th = f.deg * 3.14159265f / 180.0f, cs = cosf(th), sn = sinf(th);
     const float R = COIN_R, R2 = R * R;
+    const float dl = (f.deg - f.ta) * 3.14159265f / 180.0f, dc = cosf(dl), ds = sinf(dl);  // face turn
     if (f.k < 0.1f) {  // edge on: a hollow bar, the coin's thickness, with its reeded grooves
       coin_edge(c, cx, cy, cs, sn);
       return;
@@ -213,7 +216,8 @@ class RngMode : public Mode {
         // Face: rotate into the coin's frame, stretch the short axis back to a circle.
         float u = x * cs + y * sn, v = (-x * sn + y * cs) / f.k;
         if (u * u + v * v <= R2) {
-          if (!face.getPixel((int16_t)(R + u), (int16_t)(R + v))) c.drawPixel(cx + x, cy + y, draw::BLACK);
+          float fu = u * dc - v * ds, fv = u * ds + v * dc;  // turn the face so its text sits at ta
+          if (!face.getPixel((int16_t)lroundf(R + fu), (int16_t)lroundf(R + fv))) c.drawPixel(cx + x, cy + y, draw::BLACK);
           continue;
         }
         float xr = x - ox, yr = y - oy;
