@@ -200,22 +200,73 @@ class RngMode : public Mode {
     coin_face(face, a_ & 1);
     const float th = f.deg * 3.14159265f / 180.0f, cs = cosf(th), sn = sinf(th);
     const float R = COIN_R, R2 = R * R;
-    // Rim: while tilted, the coin's thickness shows as a dark edge below the face, offset
-    // along the short axis (most when edge on, none when flat).
-    const float rim = f.k < 0.1f ? 0.0f : 7.0f * sqrtf(1.0f - f.k * f.k), ox = -sn * rim, oy = cs * rim;  // edge on: the bar is the rim
-    for (int16_t y = -COIN_R - 8; y <= COIN_R + 8; y++)
-      for (int16_t x = -COIN_R - 8; x <= COIN_R + 8; x++) {
+    if (f.k < 0.1f) {  // edge on: a hollow bar, the coin's thickness, with its reeded grooves
+      coin_edge(c, cx, cy, cs, sn);
+      return;
+    }
+    // Tilted: the edge shows below the face, offset along the short axis (most when edge
+    // on, none when flat): outlined, with grooves running across it.
+    const float rim = COIN_T * sqrtf(1.0f - f.k * f.k), ox = -sn * rim, oy = cs * rim;
+    const int16_t pad = COIN_T + 2;
+    for (int16_t y = -COIN_R - pad; y <= COIN_R + pad; y++)
+      for (int16_t x = -COIN_R - pad; x <= COIN_R + pad; x++) {
         // Face: rotate into the coin's frame, stretch the short axis back to a circle.
         float u = x * cs + y * sn, v = (-x * sn + y * cs) / f.k;
         if (u * u + v * v <= R2) {
-          if (f.k < 0.1f || !face.getPixel((int16_t)(R + u), (int16_t)(R + v))) c.drawPixel(cx + x, cy + y, draw::BLACK);
+          if (!face.getPixel((int16_t)(R + u), (int16_t)(R + v))) c.drawPixel(cx + x, cy + y, draw::BLACK);
           continue;
         }
-        float xr = x - ox, yr = y - oy;  // rim: the same ellipse, shifted
+        float xr = x - ox, yr = y - oy;
         float ur = xr * cs + yr * sn, vr = (-xr * sn + yr * cs) / f.k;
-        if (rim > 0.5f && ur * ur + vr * vr <= R2) c.drawPixel(cx + x, cy + y, draw::BLACK);
+        float d2 = ur * ur + vr * vr;
+        if (d2 > R2) continue;
+        // Outer outline: within 2 px of the shifted ellipse's edge (step 2 px further out
+        // along the offset and see if that point is outside).
+        float xo = xr - 2 * sn, yo = yr + 2 * cs;
+        float uo = xo * cs + yo * sn, vo = (-xo * sn + yo * cs) / f.k;
+        bool outline = uo * uo + vo * vo > R2;
+        // Grooves: the offset is along the short axis only, so a groove keeps its
+        // long-axis position u = R cos(angle), as in the edge-on view.
+        bool groove = is_groove(ur);
+        if (outline || groove) c.drawPixel(cx + x, cy + y, draw::BLACK);
       }
   }
+
+  // Edge-on coin: a rotated rectangle (diameter x thickness), outlined 2 px, with the
+  // reeding as lines across the thickness. Grooves are evenly spaced around the rim, so
+  // seen side on they bunch up towards the two ends (position = R sin of their angle).
+  static void coin_edge(GFXcanvas1& c, int16_t cx, int16_t cy, float cs, float sn) {
+    const float hl = COIN_R, ht = COIN_T / 2.0f;
+    auto P = [&](float u, float v, int16_t& X, int16_t& Y) {  // coin frame to screen
+      X = (int16_t)lroundf(cx + u * cs - v * sn);
+      Y = (int16_t)lroundf(cy + u * sn + v * cs);
+    };
+    auto line = [&](float u0, float v0, float u1, float v1) {
+      int16_t x0, y0, x1, y1;
+      P(u0, v0, x0, y0);
+      P(u1, v1, x1, y1);
+      c.drawLine(x0, y0, x1, y1, draw::BLACK);
+    };
+    for (float k = 0; k < 2.0f; k += 0.5f) {  // outline, 2 px (steps of half a pixel)
+      line(-hl + k, -ht + k, hl - k, -ht + k);
+      line(-hl + k, ht - k, hl - k, ht - k);
+      line(-hl + k, -ht + k, -hl + k, ht - k);
+      line(hl - k, -ht + k, hl - k, ht - k);
+    }
+    for (int i = 1; i < GROOVES; i++) {  // grooves across the visible half of the rim
+      float u = hl * cosf(i * 3.14159265f / GROOVES);
+      if (fabsf(u) > hl - 3) continue;  // too close to the ends to draw apart
+      line(u, -ht + 2, u, ht - 2);
+    }
+  }
+  static constexpr int GROOVES = 40;  // per half turn of the rim
+  static bool is_groove(float u) {    // u: long-axis position, -COIN_R..COIN_R
+    if (fabsf(u) > COIN_R - 3) return false;
+    float a = acosf(u / COIN_R) * GROOVES / 3.14159265f;  // groove index, fractional
+    float uc = COIN_R * cosf(lroundf(a) * 3.14159265f / GROOVES);
+    return fabsf(u - uc) < 0.7f;
+  }
+  static constexpr int16_t COIN_T = 16;  // thickness in px (thicker than real, to show the grooves)
   static constexpr int16_t COIN_R = 92;
 
   static void card_outline(GFXcanvas1& t) {
