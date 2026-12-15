@@ -28,6 +28,7 @@ class RngMode : public Mode {
     generate();
   }
   void generate() override {
+    cleanup_check_ = cleanup_now_ = false;
     switch (id_) {
       case ModeId::Coin:
       case ModeId::BinaryCoin: {
@@ -49,15 +50,23 @@ class RngMode : public Mode {
   }
   // Card flip (ui-spec 8, setting flip_anim): one partial refresh per frame, so the
   // next frame starts only after the previous one has been drawn.
-  // Animation frames never take the periodic full refresh (D027): a full refresh that falls
-  // due during a flip waits for the final frame, so it never interrupts the motion (0.9.5).
+  // Flip frames never take the periodic full refresh (D027), the last one included: every
+  // frame is a partial, and a full refresh that falls due is done afterwards as one more
+  // update of the finished picture (0.9.6, Alec: an inverted last frame looks odd).
   Refresh refresh_hint() override {
+    if (cleanup_now_) { cleanup_now_ = false; return Refresh::Full; }
     const bool coin = id_ == ModeId::Coin || id_ == ModeId::BinaryCoin;
-    const bool anim = coin ? coin_n_ > 1 && frame_ < coin_n_ - 1
-                    : id_ == ModeId::Card && frame_ < FLIP_FRAMES - 1;
-    return anim ? Refresh::NoFull : Refresh::Auto;
+    const bool animated = coin ? coin_n_ > 1 : id_ == ModeId::Card && settings().flip_anim;
+    if (!animated) return Refresh::Auto;
+    const uint8_t last = coin ? coin_n_ - 1 : FLIP_FRAMES - 1;
+    if (frame_ >= last) cleanup_check_ = true;  // check once the last frame is on the panel
+    return Refresh::NoFull;
   }
   bool tick(uint32_t now_ms) override {
+    if (cleanup_check_ && rendered_) {
+      cleanup_check_ = false;
+      if (display_full_due()) { cleanup_now_ = true; return true; }
+    }
     (void)now_ms;
     const bool coin = id_ == ModeId::Coin || id_ == ModeId::BinaryCoin;
     const uint8_t last = coin ? coin_n_ - 1 : FLIP_FRAMES - 1;
@@ -326,6 +335,7 @@ class RngMode : public Mode {
   ModeId id_;
   uint32_t a_ = 0, b_ = 0, count_ = 0;
   bool gear_focus_ = false, editing_ = false, rendered_ = false;
+  bool cleanup_check_ = false, cleanup_now_ = false;
   uint8_t frame_ = 0;
   DigitEditor editor_;
 };

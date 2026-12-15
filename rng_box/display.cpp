@@ -25,6 +25,10 @@ GFXcanvas1& display_canvas() { return next_frame; }
 GFXcanvas1& display_shown_canvas() { return shown_frame; }
 void display_set_shown_valid(bool valid) { shown_valid = valid; }
 
+bool display_full_due() {
+  return cfg::UI_PARTIALS_BEFORE_FULL && partials_since_full >= cfg::UI_PARTIALS_BEFORE_FULL;
+}
+
 bool display_present(Refresh hint) {
   const size_t bytes = (size_t)W * H / 8;
   if (shown_valid && hint != Refresh::Full &&
