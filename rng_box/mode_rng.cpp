@@ -3,6 +3,7 @@
 // bias. Card draws are independent (D006). With Settings > RNG flip animations on, the card
 // flips over from its back (ui-spec 8) and the coins spin (0.9.0): one partial refresh per
 // frame, from the side shown before to the new result.
+#include <math.h>
 #include <trng.h>
 #include "digit_editor.h"
 #include "draw.h"
@@ -162,28 +163,20 @@ class RngMode : public Mode {
         if (!card.getPixel((int16_t)((int32_t)dx * CW / w), sy)) c.drawPixel(x0 + dx, y0 + dy, draw::BLACK);
     }
   }
-  // Coin spin (0.9.0): the coin turns about its horizontal axis. Each frame is a height
-  // (fraction of the full coin; 0 = edge on) and the side facing out. From the side shown
-  // before to the result: one half turn if they differ, two if they are the same, so the
-  // spin is 4 or 6 panel updates (about 2 to 3 s).
-  struct CoinFrame { float h; uint8_t side; };
-  static constexpr uint8_t COIN_MAX = 6;
-  CoinFrame coin_[COIN_MAX] = {};
+  // Coin spin (0.9.1, Alec): seen from above, the coin spins on its edge on a table (a thin
+  // edge-on bar turning), then wobbles over and lands flat with the result up. Each frame
+  // is the angle of the coin's tilt axis on screen, how open it is (k: 0 = edge on,
+  // 1 = flat) and, once open, which side faces up. Every flip has the same 6 frames
+  // (about 3 s), so its length says nothing about the result.
+  struct CoinFrame { float deg, k; };
+  static constexpr uint8_t COIN_FRAMES = 6;
+  static constexpr CoinFrame COIN_SEQ[COIN_FRAMES] = {
+      {0, 0.06f}, {60, 0.06f}, {120, 0.06f}, {165, 0.3f}, {205, 0.65f}, {0, 1.0f}};
   uint8_t coin_n_ = 1;
 
   void coin_plan(uint32_t prev) {
-    const uint8_t p = prev & 1, r = a_ & 1;
-    coin_n_ = 0;
-    if (settings().flip_anim) {
-      coin_[coin_n_++] = {0.45f, p};
-      coin_[coin_n_++] = {0.0f, p};
-      if (p == r) {
-        coin_[coin_n_++] = {0.45f, (uint8_t)!p};
-        coin_[coin_n_++] = {0.0f, p};
-      }
-      coin_[coin_n_++] = {0.45f, r};
-    }
-    coin_[coin_n_++] = {1.0f, r};
+    (void)prev;
+    coin_n_ = settings().flip_anim ? COIN_FRAMES : 1;
     frame_ = 0;
     rendered_ = false;
   }
@@ -202,25 +195,26 @@ class RngMode : public Mode {
   void render_coin(GFXcanvas1& c) {
     rendered_ = true;
     const int16_t cx = c.width() / 2, cy = 162;
-    const CoinFrame& f = coin_[frame_ < coin_n_ ? frame_ : coin_n_ - 1];
-    if (f.h <= 0) {  // edge on: the coin's rim
-      c.fillRoundRect(cx - 92, cy - 5, 184, 10, 4, draw::BLACK);
-      return;
-    }
+    const CoinFrame& f = coin_n_ == 1 ? COIN_SEQ[COIN_FRAMES - 1] : COIN_SEQ[frame_ < coin_n_ ? frame_ : coin_n_ - 1];
     static GFXcanvas1 face(2 * COIN_R + 1, 2 * COIN_R + 1);
-    coin_face(face, f.side);
-    if (f.h >= 1.0f) {  // flat: copy as is
-      for (int16_t y = 0; y < face.height(); y++)
-        for (int16_t x = 0; x < face.width(); x++)
-          if (!face.getPixel(x, y)) c.drawPixel(cx - COIN_R + x, cy - COIN_R + y, draw::BLACK);
-      return;
-    }
-    const int16_t full = face.height(), h = (int16_t)(full * f.h + 0.5f), y0 = cy - h / 2;
-    for (int16_t dy = 0; dy < h; dy++) {  // squash vertically
-      int16_t sy = (int16_t)((dy + 0.5f) * full / h);
-      for (int16_t x = 0; x < face.width(); x++)
-        if (!face.getPixel(x, sy)) c.drawPixel(cx - COIN_R + x, y0 + dy, draw::BLACK);
-    }
+    coin_face(face, a_ & 1);
+    const float th = f.deg * 3.14159265f / 180.0f, cs = cosf(th), sn = sinf(th);
+    const float R = COIN_R, R2 = R * R;
+    // Rim: while tilted, the coin's thickness shows as a dark edge below the face, offset
+    // along the short axis (most when edge on, none when flat).
+    const float rim = f.k < 0.1f ? 0.0f : 7.0f * sqrtf(1.0f - f.k * f.k), ox = -sn * rim, oy = cs * rim;  // edge on: the bar is the rim
+    for (int16_t y = -COIN_R - 8; y <= COIN_R + 8; y++)
+      for (int16_t x = -COIN_R - 8; x <= COIN_R + 8; x++) {
+        // Face: rotate into the coin's frame, stretch the short axis back to a circle.
+        float u = x * cs + y * sn, v = (-x * sn + y * cs) / f.k;
+        if (u * u + v * v <= R2) {
+          if (f.k < 0.1f || !face.getPixel((int16_t)(R + u), (int16_t)(R + v))) c.drawPixel(cx + x, cy + y, draw::BLACK);
+          continue;
+        }
+        float xr = x - ox, yr = y - oy;  // rim: the same ellipse, shifted
+        float ur = xr * cs + yr * sn, vr = (-xr * sn + yr * cs) / f.k;
+        if (rim > 0.5f && ur * ur + vr * vr <= R2) c.drawPixel(cx + x, cy + y, draw::BLACK);
+      }
   }
   static constexpr int16_t COIN_R = 92;
 
