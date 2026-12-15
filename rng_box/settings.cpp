@@ -53,6 +53,7 @@ void sanitize(Settings& s) {
   if (s.action_always > 1) s.action_always = 0;
   if (s.coin_style >= COIN_STYLE_COUNT) s.coin_style = COIN_LIST;
   if (s.dice_count < 1 || s.dice_count > 6) s.dice_count = 2;
+  if (s.clock_layout_set > 1 || (s.clock_layout_set && (s.clock_h < 40 || s.clock_w < 20))) s.clock_layout_set = 0;
   if (s.default_action == DefaultAction::BinaryCoinRetired) s.default_action = DefaultAction::Coin;
   if (s.default_action == DefaultAction::TwoDiceRetired) s.default_action = DefaultAction::Dice;
   if (s.life_flip_idx >= sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])

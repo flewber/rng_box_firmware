@@ -33,6 +33,12 @@ void suit(GFXcanvas1& c, int16_t cx, int16_t cy, int16_t s, uint8_t suit);
 // drawn; seg_width() measures without drawing.
 int16_t seg_text(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t h, float wf = 0.5f);
 int16_t seg_width(const char* s, int16_t h, float wf = 0.5f);
+// Clock digits with explicit spacing (Clock settings > Digit layout): digit height h and
+// width w, gap between two digits, gap between a digit and the colon (each side), and
+// the gap from the last digit to the right screen edge. Laid out from the right, so the
+// colon and minutes stay put when a leading hour digit comes or goes.
+struct SegLayout { int16_t h, w, gap, cgap, edge; };
+void seg_time(GFXcanvas1& c, const char* s, int16_t y, const SegLayout& L);
 // 1234567 -> "1,234,567"
 void with_commas(char* out, size_t n, uint32_t v);
 void arrow_up(GFXcanvas1& c, int16_t cx, int16_t tip_y);

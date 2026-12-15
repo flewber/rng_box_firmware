@@ -48,7 +48,10 @@ struct Settings {
   uint8_t action_always;      // 0.8.0 (D026): 0 = mode dependent (default), 1 = always the default action
   uint8_t coin_style;         // 0.9.8: CoinStyle; 0 = linked list (the default)
   uint8_t dice_count;         // 0.9.9: 1..6 dice on Roll dice, default 2 (0 in older settings = 2)
-  uint8_t reserved[10];       // room to grow without a version bump (must stay zero)
+  // Clock digit layout (Clock settings > Digit layout, 0.9.12). clock_layout_set 0 = the
+  // built-in defaults (180, 72, 18, 25, 2: the 0.9.11 look); 1 = the five values below.
+  uint8_t clock_layout_set, clock_h, clock_w, clock_gap, clock_cgap, clock_edge;
+  uint8_t reserved[4];       // room to grow without a version bump (must stay zero)
 };
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017

@@ -237,6 +237,37 @@ int16_t seg_width(const char* s, int16_t h, float wf) {
   return w > 0 ? w - h / 10 : 0;  // no spacing after the last character
 }
 
+static void seg_digit(GFXcanvas1& c, char ch, float x, int16_t y, int16_t h, float w, float t, float g) {
+  uint8_t b = seg_bits(ch);
+  float l = x + t / 2, r = x + w - t / 2, top = y + t / 2, mid = y + h / 2.0f, bot = y + h - t / 2;
+  if (b & 0x01) seg_h(c, l + g, r - g, top, t);
+  if (b & 0x02) seg_v(c, r, top + g, mid - g, t);
+  if (b & 0x04) seg_v(c, r, mid + g, bot - g, t);
+  if (b & 0x08) seg_h(c, l + g, r - g, bot, t);
+  if (b & 0x10) seg_v(c, l, mid + g, bot - g, t);
+  if (b & 0x20) seg_v(c, l, top + g, mid - g, t);
+  if (b & 0x40) seg_h(c, l + g, r - g, mid, t);
+}
+
+void seg_time(GFXcanvas1& c, const char* s, int16_t y, const SegLayout& L) {
+  const float t = fminf(L.h * 0.13f, L.w * 0.28f), g = t * 0.18f;  // as seg_text
+  const int16_t d = (int16_t)(t * 1.1f);                          // colon dot size
+  int16_t xr = c.width() - L.edge;  // right end of the next character to place
+  for (int i = (int)strlen(s) - 1; i >= 0; i--) {
+    const char ch = s[i];
+    int16_t x;
+    if (ch == ':') {
+      x = xr - d;
+      c.fillRect(x, y + L.h * 3 / 10 - d / 2, d, d, BLACK);
+      c.fillRect(x, y + L.h * 7 / 10 - d / 2, d, d, BLACK);
+    } else {
+      x = xr - L.w;
+      seg_digit(c, ch, x, y, L.h, L.w, t, g);
+    }
+    if (i > 0) xr = x - ((ch == ':' || s[i - 1] == ':') ? L.cgap : L.gap);
+  }
+}
+
 int16_t seg_text(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t h, float wf) {
   const float w = (int16_t)(h * wf);
   const float t = fminf(h * 0.13f, w * 0.28f), g = t * 0.18f;  // thickness, gap
@@ -248,15 +279,7 @@ int16_t seg_text(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t h, 
       c.fillRect(cx - d / 2, y + h * 3 / 10 - d / 2, d, d, BLACK);
       c.fillRect(cx - d / 2, y + h * 7 / 10 - d / 2, d, d, BLACK);
     } else {
-      uint8_t b = seg_bits(ch);
-      float l = x + t / 2, r = x + w - t / 2, top = y + t / 2, mid = y + h / 2.0f, bot = y + h - t / 2;
-      if (b & 0x01) seg_h(c, l + g, r - g, top, t);
-      if (b & 0x02) seg_v(c, r, top + g, mid - g, t);
-      if (b & 0x04) seg_v(c, r, mid + g, bot - g, t);
-      if (b & 0x08) seg_h(c, l + g, r - g, bot, t);
-      if (b & 0x10) seg_v(c, l, mid + g, bot - g, t);
-      if (b & 0x20) seg_v(c, l, top + g, mid - g, t);
-      if (b & 0x40) seg_h(c, l + g, r - g, mid, t);
+      seg_digit(c, ch, x, y, h, w, t, g);
     }
     x += seg_advance(ch, h, wf);
   }

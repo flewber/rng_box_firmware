@@ -39,13 +39,26 @@ void fmt_time(char* out, size_t n, const char** ampm, const Civil& l) {
 
 // Big time in condensed seven-segment digits (Alec, 2026-12-08: 50% taller than the first
 // version; normal-width digits would not fit 400 px). AM/PM goes on the date line.
-constexpr float BIG_WF = 0.40f;  // widest that fits "12:47" in 400 px at 180 px tall
+constexpr float BIG_WF = 0.40f;  // the Y2038 hex digits still use seg_text with this
+// Digit layout for the 180 px time face (Clock settings > Digit layout, 0.9.12). The
+// defaults reproduce the old centred look of "18:88" exactly.
+constexpr draw::SegLayout LAYOUT_DEFAULT = {180, 72, 18, 25, 2};
+draw::SegLayout clock_layout() {
+  const Settings& s = settings();
+  if (!s.clock_layout_set) return LAYOUT_DEFAULT;
+  return {s.clock_h, s.clock_w, s.clock_gap, s.clock_cgap, s.clock_edge};
+}
+// h: 180 on the time face; other heights scale every value in proportion.
 void big_time(GFXcanvas1& c, const Civil& l, int16_t y, int16_t h) {
   char t[8];
   const char* ampm;
   fmt_time(t, sizeof t, &ampm, l);
-  int16_t w = draw::seg_width(t, h, BIG_WF);
-  draw::seg_text(c, t, (c.width() - w) / 2, y, h, BIG_WF);
+  draw::SegLayout L = clock_layout();
+  if (h != 180) {
+    const float k = h / 180.0f;
+    L = {(int16_t)(L.h * k), (int16_t)(L.w * k), (int16_t)(L.gap * k), (int16_t)(L.cgap * k), (int16_t)(L.edge * k)};
+  }
+  draw::seg_time(c, t, y, L);
 }
 
 void date_line(char* out, size_t n, const Civil& l, int64_t utc, bool with_ampm) {
@@ -186,7 +199,14 @@ class TimeEditor {
   int cur_ = 0;
 };
 
-enum ClockItem : uint8_t { CI_DISPLAY, CI_ZONE, CI_DST, CI_24H, CI_SET, CI_COUNT };
+enum ClockItem : uint8_t { CI_DISPLAY, CI_ZONE, CI_DST, CI_24H, CI_LAYOUT, CI_SET, CI_COUNT };
+
+// Clock settings > Digit layout: a live preview of the time face. Turn changes the
+// selected value by 1 px, click moves to the next one, Back saves and leaves.
+enum LayoutField : uint8_t { LF_H, LF_W, LF_GAP, LF_CGAP, LF_EDGE, LF_SAMPLE, LF_RESET, LF_COUNT };
+const char* const LF_NAMES[LF_COUNT] = {"Height", "Width", "Digit to digit", "Colon to digit", "Digit to edge",
+                                        "Sample", "Reset to defaults"};
+const char* const SAMPLES[3] = {"18:88", "8:88", "now"};
 
 class ClockMode : public Mode {
  public:
@@ -211,6 +231,7 @@ class ClockMode : public Mode {
         if (e == Event::Click && gear_shown_) { page_ = Page::Settings; sel_ = 0; editing_zone_ = false; return true; }
         return false;  // Click without gear and Action: next display mode; Back: Home
       case Page::Settings: return settings_event(e);
+      case Page::Layout: return layout_event(e);
       case Page::SetTime: {
         int r = editor_.on_event(e);
         if (r == 1) {
@@ -248,6 +269,7 @@ class ClockMode : public Mode {
         break;
       case Page::Settings: render_settings(c); break;
       case Page::SetTime: editor_.render(c); break;
+      case Page::Layout: render_layout(c); break;
     }
   }
   // D015: one full refresh per hour on the face, partial otherwise.
@@ -258,7 +280,57 @@ class ClockMode : public Mode {
   }
 
  private:
-  enum class Page : uint8_t { Face, Settings, SetTime };
+  enum class Page : uint8_t { Face, Settings, SetTime, Layout };
+
+  bool layout_event(Event e) {
+    Settings& s = settings();
+    const bool turn = e == Event::TurnCW || e == Event::TurnCCW;
+    const int d = e == Event::TurnCW ? 1 : -1;
+    if (turn && lf_ <= LF_EDGE) {
+      if (!s.clock_layout_set) {  // first change: start from the defaults
+        s.clock_layout_set = 1;
+        s.clock_h = LAYOUT_DEFAULT.h; s.clock_w = LAYOUT_DEFAULT.w; s.clock_gap = LAYOUT_DEFAULT.gap;
+        s.clock_cgap = LAYOUT_DEFAULT.cgap; s.clock_edge = LAYOUT_DEFAULT.edge;
+      }
+      static const uint8_t LO[5] = {40, 20, 0, 0, 0}, HI[5] = {250, 150, 80, 80, 200};
+      uint8_t* v[5] = {&s.clock_h, &s.clock_w, &s.clock_gap, &s.clock_cgap, &s.clock_edge};
+      int nv = *v[lf_] + d;
+      if (nv >= LO[lf_] && nv <= HI[lf_]) *v[lf_] = nv;
+    } else if (turn && lf_ == LF_SAMPLE) {
+      sample_ = (sample_ + (d > 0 ? 1 : 2)) % 3;
+    } else if (e == Event::Click) {
+      if (lf_ == LF_RESET) s.clock_layout_set = 0;  // back to the defaults, then on to Height
+      lf_ = (lf_ + 1) % LF_COUNT;
+    } else if (e == Event::Back) {
+      settings_save();
+      page_ = Page::Settings;
+    }
+    return true;  // Action does nothing here
+  }
+
+  void render_layout(GFXcanvas1& c) {
+    const draw::SegLayout L = clock_layout();
+    char t[8];
+    if (sample_ < 2) snprintf(t, sizeof t, "%s", SAMPLES[sample_]);
+    else if (last_minute_ >= 0) {
+      const char* ampm;
+      fmt_time(t, sizeof t, &ampm, civil_from_unix(local_from_utc(last_minute_ * 60)));
+    } else snprintf(t, sizeof t, "12:00");
+    draw::seg_time(c, t, 32, L);
+    char line[48];
+    const int16_t vals[5] = {L.h, L.w, L.gap, L.cgap, L.edge};
+    if (lf_ <= LF_EDGE) snprintf(line, sizeof line, "%s: %d px", LF_NAMES[lf_], vals[lf_]);
+    else if (lf_ == LF_SAMPLE) snprintf(line, sizeof line, "Sample: %s", SAMPLES[sample_]);
+    else snprintf(line, sizeof line, "Reset to defaults: click");
+    draw::text_at(c, line, 8, 22, draw::FONT_SMALL);
+    snprintf(line, sizeof line, "%d/%d", lf_ + 1, LF_COUNT);
+    draw::text_at(c, line, c.width() - 44, 22, draw::FONT_SMALL);
+    snprintf(line, sizeof line, "%d %d %d %d %d%s", L.h, L.w, L.gap, L.cgap, L.edge,
+             settings().clock_layout_set ? "" : " (defaults)");
+    draw::text_centered(c, line, 262, draw::FONT_SMALL);
+    draw::text_centered(c, "turn: change   click: next", 292, draw::FONT_SMALL);
+  }
+  uint8_t lf_ = 0, sample_ = 0;
 
   void read_time() {
     int64_t t;
@@ -284,6 +356,7 @@ class ClockMode : public Mode {
         case CI_ZONE: editing_zone_ = true; break;
         case CI_DST: s.us_dst = !s.us_dst; break;
         case CI_24H: s.clock_24h = !s.clock_24h; break;
+        case CI_LAYOUT: page_ = Page::Layout; lf_ = 0; break;
         case CI_SET: {
           int64_t t;
           if (!rtc_read_unix(t) || !rtc_time_valid()) t = unix_from_civil(2026, 12, 25, 8, 0, 0);
@@ -311,6 +384,7 @@ class ClockMode : public Mode {
     snprintf(lines[CI_DST], 40, "US daylight saving: %s", s.us_dst ? "on" : "off");
     snprintf(lines[CI_24H], 40, "Clock: %s", s.clock_24h ? "24 h" : "12 h");
     snprintf(lines[CI_SET], 40, "Set time");
+    snprintf(lines[CI_LAYOUT], 40, "Digit layout");
     const char* items[CI_COUNT];
     for (uint8_t i = 0; i < CI_COUNT; i++) items[i] = lines[i];
     draw::title(c, "Clock settings");
@@ -335,11 +409,9 @@ Mode& clock_mode() { return instance; }
 // in the same layout as display mode 0, for checking digit and colon spacing.
 void clock_render_test(GFXcanvas1& c, const char* t) {
   draw::clear(c);
-  const int16_t h = 180;
-  int16_t w = draw::seg_width(t, h, BIG_WF);
-  draw::seg_text(c, t, (c.width() - w) / 2, 32, h, BIG_WF);
+  draw::seg_time(c, t, 32, clock_layout());
   draw::text_centered(c, "PM  Mon 14 Dec 2026  UTC-6", 262, draw::FONT_SMALL);
-  Serial.printf("[clock] test %s: %d px wide of %d, starts at x %d\n", t, w, c.width(), (c.width() - w) / 2);
+  Serial.printf("[clock] test %s with the saved digit layout\n", t);
 }
 
 void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low) {
