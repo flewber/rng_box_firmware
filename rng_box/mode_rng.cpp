@@ -3,6 +3,7 @@
 // bias. Card draws are independent (D006). With Settings > RNG flip animations on, the card
 // flips over from its back (ui-spec 8) and the coins spin (0.9.0): one partial refresh per
 // frame, from the side shown before to the new result.
+#include <Fonts/FreeMonoBold12pt7b.h>
 #include <math.h>
 #include <trng.h>
 #include <Arduino.h>
@@ -11,10 +12,6 @@
 #include "modes.h"
 
 namespace {
-// Coin face style, preview only (2026-12-14): 0 words, 1 linked list, 2 git. Serial "c"
-// cycles it; not saved, so a reboot goes back to words.
-uint8_t coin_style = 0;
-
 void arrow(GFXcanvas1& t, int16_t x0, int16_t y0, int16_t x1, int16_t y1) {  // 3 px shaft, filled head
   const float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy), ux = dx / l, uy = dy / l;
   const int16_t bx = x1 - (int16_t)lroundf(ux * 12), by = y1 - (int16_t)lroundf(uy * 12);
@@ -44,31 +41,16 @@ void face_list_tail(GFXcanvas1& t, int16_t cx, int16_t cy) {
   draw::text_centered(t, "tail", cy + 58, draw::FONT_MED);
 }
 
-// git: heads = HEAD pointing at the newest commit; tails = "$ tail -f" in a terminal.
-void face_git_head(GFXcanvas1& t, int16_t cx, int16_t cy) {
-  draw::text_centered(t, "HEAD", cy - 14, draw::FONT_MED);
-  const int16_t y = cy + 34;
-  t.fillRect(cx - 54, y - 1, 108, 3, draw::BLACK);
-  for (int i = 0; i < 3; i++) {
-    int16_t x = cx - 48 + 48 * i;
-    t.fillCircle(x, y, 10, draw::BLACK);
-    if (i < 2) t.fillCircle(x, y, 6, draw::WHITE);  // older commits hollow, the newest solid
-  }
-  arrow(t, cx + 48, cy - 6, cx + 48, y - 12);
+// Terminal: the Unix commands head and tail as a shell prompt, in a monospaced font
+// (Alec: no window, just the text).
+void face_terminal(GFXcanvas1& t, int16_t cy, const char* cmd) {
+  draw::text_centered(t, cmd, cy + 8, &FreeMonoBold12pt7b);
 }
-void face_git_tail(GFXcanvas1& t, int16_t cx, int16_t cy) {
-  const int16_t x = cx - 62, y = cy - 42, w = 124, h = 84;
-  for (int k = 0; k < 2; k++) t.drawRoundRect(x + k, y + k, w - 2 * k, h - 2 * k, 6, draw::BLACK);
-  t.fillRect(x, y, w, 14, draw::BLACK);  // title bar
-  for (int i = 0; i < 3; i++) t.fillCircle(x + 10 + 10 * i, y + 7, 3, draw::WHITE);
-  draw::text_at(t, "$ tail -f", x + 8, y + 42, draw::FONT_SMALL);
-  t.fillRect(x + 8, y + 52, 70, 3, draw::BLACK);   // log lines scrolling by
-  t.fillRect(x + 8, y + 60, 50, 3, draw::BLACK);
-  t.fillRect(x + 8, y + 68, 12, 10, draw::BLACK);  // cursor
-}
-}  // namespace
 
-void rng_coin_style_cycle() { coin_style = (coin_style + 1) % 3; Serial.printf("[rng] coin style %u\n", coin_style); }
+const char* const COIN_STYLE_NAMES[COIN_STYLE_COUNT] = {"Linked list", "Text", "Binary", "Terminal"};
+const uint8_t COIN_STYLE_MENU[COIN_STYLE_COUNT] = {COIN_TEXT, COIN_BINARY, COIN_LIST, COIN_TERMINAL};
+constexpr uint32_t GEAR_MS = 8000;  // the gear hides 8 s after the last input, as in Life
+}  // namespace
 
 namespace {
 const char* const TITLES[RNG_MODE_COUNT] = {"Coin flip", "Binary coin flip", "Roll a die",
@@ -84,12 +66,14 @@ class RngMode : public Mode {
   explicit RngMode(ModeId id) : id_(id) {}
   const char* title() const override { return TITLES[(uint8_t)id_]; }
   void enter() override {
+    gear_until_ = 0;
+    pop_open_ = false;
     gear_focus_ = false;
     editing_ = false;
     generate();
   }
   void generate() override {
-    cleanup_check_ = cleanup_now_ = false;
+    cleanup_check_ = cleanup_now_ = cleanup_used_ = false;
     switch (id_) {
       case ModeId::Coin:
       case ModeId::BinaryCoin: {
@@ -120,10 +104,11 @@ class RngMode : public Mode {
     const bool animated = coin ? coin_n_ > 1 : id_ == ModeId::Card && settings().flip_anim;
     if (!animated) return Refresh::Auto;
     const uint8_t last = coin ? coin_n_ - 1 : FLIP_FRAMES - 1;
-    if (frame_ >= last) cleanup_check_ = true;  // check once the last frame is on the panel
+    if (frame_ >= last && !cleanup_used_) cleanup_check_ = cleanup_used_ = true;  // once, after the last frame
     return Refresh::NoFull;
   }
   bool tick(uint32_t now_ms) override {
+    if (gear_until_ && !pop_open_ && (int32_t)(now_ms - gear_until_) >= 0) { gear_until_ = 0; return true; }
     if (cleanup_check_ && rendered_) {
       cleanup_check_ = false;
       if (display_full_due()) { cleanup_now_ = true; return true; }
@@ -137,6 +122,7 @@ class RngMode : public Mode {
     return true;
   }
   bool on_event(Event e) override {
+    if (id_ == ModeId::Coin) return coin_event(e);
     if (id_ != ModeId::OneInN) return false;
     if (editing_) {
       switch (editor_.on_event(e)) {
@@ -180,7 +166,19 @@ class RngMode : public Mode {
     char buf[40];
     switch (id_) {
       case ModeId::Coin:
-      case ModeId::BinaryCoin: render_coin(c); break;
+      case ModeId::BinaryCoin:
+        render_coin(c);
+        if (id_ == ModeId::Coin && gear_until_) draw::gear(c, true);
+        if (id_ == ModeId::Coin && pop_open_) {
+          const char* items[COIN_STYLE_COUNT];
+          int mark = -1;
+          for (uint8_t i = 0; i < COIN_STYLE_COUNT; i++) {
+            items[i] = COIN_STYLE_NAMES[COIN_STYLE_MENU[i]];
+            if (COIN_STYLE_MENU[i] == settings().coin_style) mark = i;
+          }
+          draw::popup(c, items, COIN_STYLE_COUNT, pop_sel_, mark);
+        }
+        break;
       case ModeId::Die:
         draw::die(c, (c.width() - 160) / 2, 80, 160, a_);
         break;
@@ -268,11 +266,11 @@ class RngMode : public Mode {
     t.fillCircle(cx, cy, 86, draw::WHITE);
     t.drawCircle(cx, cy, 78, draw::BLACK);
     t.drawCircle(cx, cy, 77, draw::BLACK);
-    if (id_ == ModeId::Coin) {
-      if (coin_style == 1) side ? face_list_head(t, cx, cy) : face_list_tail(t, cx, cy);
-      else if (coin_style == 2) side ? face_git_head(t, cx, cy) : face_git_tail(t, cx, cy);
-      else draw::text_centered(t, side ? "HEADS" : "TAILS", cy + 13, draw::FONT_MED);
-    } else if (side) t.fillRect(cx - 6, cy - 45, 12, 90, draw::BLACK);  // binary 1: a vertical bar (Alec, 0.9.4)
+    const uint8_t style = id_ == ModeId::BinaryCoin ? COIN_BINARY : settings().coin_style;
+    if (style == COIN_LIST) side ? face_list_head(t, cx, cy) : face_list_tail(t, cx, cy);
+    else if (style == COIN_TERMINAL) face_terminal(t, cy, side ? "$ head" : "$ tail -f");
+    else if (style == COIN_TEXT) draw::text_centered(t, side ? "HEADS" : "TAILS", cy + 13, draw::FONT_MED);
+    else if (side) t.fillRect(cx - 6, cy - 45, 12, 90, draw::BLACK);  // binary 1: a vertical bar (Alec, 0.9.4)
     else { t.fillCircle(cx, cy, 42, draw::BLACK); t.fillCircle(cx, cy, 30, draw::WHITE); }  // binary 0: a ring
   }
 
@@ -399,6 +397,35 @@ class RngMode : public Mode {
   ModeId id_;
   uint32_t a_ = 0, b_ = 0, count_ = 0;
   bool gear_focus_ = false, editing_ = false, rendered_ = false;
+  bool cleanup_used_ = false, pop_open_ = false;
+  uint32_t gear_until_ = 0;
+  uint8_t pop_sel_ = 0;
+
+  // Coin flip page: turning shows the gear; click on it opens the coin style list
+  // (Text, Binary, Linked list, Terminal). Without the gear, click and Action flip.
+  bool coin_event(Event e) {
+    const bool turn = e == Event::TurnCW || e == Event::TurnCCW;
+    if (pop_open_) {
+      if (e == Event::TurnCW && pop_sel_ + 1 < COIN_STYLE_COUNT) pop_sel_++;
+      else if (e == Event::TurnCCW && pop_sel_ > 0) pop_sel_--;
+      else if (e == Event::Click) {
+        settings().coin_style = COIN_STYLE_MENU[pop_sel_];
+        settings_save();  // writes flash only if the style changed
+        pop_open_ = false;
+        gear_until_ = 0;
+      } else if (e == Event::Back) { pop_open_ = false; gear_until_ = millis() + GEAR_MS; }
+      else if (e != Event::Action) return false;  // Hold, ActionHold: as usual
+      return true;
+    }
+    if (turn) { gear_until_ = millis() + GEAR_MS; if (!gear_until_) gear_until_ = 1; return true; }
+    if (e == Event::Click && gear_until_) {
+      pop_open_ = true;
+      pop_sel_ = 0;
+      for (uint8_t i = 0; i < COIN_STYLE_COUNT; i++) if (COIN_STYLE_MENU[i] == settings().coin_style) pop_sel_ = i;
+      return true;
+    }
+    return false;  // click without the gear, or Action: flip; Back: the menu
+  }
   bool cleanup_check_ = false, cleanup_now_ = false;
   uint8_t frame_ = 0;
   DigitEditor editor_;

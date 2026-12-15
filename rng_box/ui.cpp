@@ -434,7 +434,6 @@ static Event serial_debug() {
       case 'g': return Event::Action;
       case 'B': battery_dump(Serial); break;
       case 'L': battery_ext_toggle(); break;
-      case 'c': rng_coin_style_cycle(); break;
       case 's': {
         const uint8_t* buf = display_shown_canvas().getBuffer();
         const int row = 400 / 8;

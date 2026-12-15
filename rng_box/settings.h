@@ -10,6 +10,9 @@
 enum class DefaultAction : uint8_t {  // Action button default action (ui-spec section 5, D026)
   Coin, BinaryCoin, Die, TwoDice, Card, OneInN, LifeNewSeed, LifeLoadSlot, COUNT
 };
+// Coin faces (Coin flip page gear, Alec 2026-12-14). Stored values; the menu order is
+// Text, Binary, Linked list, Terminal.
+enum CoinStyle : uint8_t { COIN_LIST = 0, COIN_TEXT = 1, COIN_BINARY = 2, COIN_TERMINAL = 3, COIN_STYLE_COUNT };
 enum class StandbyStyle : uint8_t { Static, Clock, COUNT };  // D006
 
 // Bump SETTINGS_VERSION whenever this struct changes, and add a migration in
@@ -41,7 +44,8 @@ struct Settings {
   uint8_t life_flip_idx;      // index into LIFE_FLIP_PER100; 0 = off
   uint8_t dial_reversed;      // 0.6.1: 1 = swap the dial's turn direction (0 = as measured)
   uint8_t action_always;      // 0.8.0 (D026): 0 = mode dependent (default), 1 = always the default action
-  uint8_t reserved[12];       // room to grow without a version bump (must stay zero)
+  uint8_t coin_style;         // 0.9.8: CoinStyle; 0 = linked list (the default)
+  uint8_t reserved[11];       // room to grow without a version bump (must stay zero)
 };
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017

@@ -44,7 +44,6 @@ const char* action_name(DefaultAction a, uint8_t slot);  // "flip a coin", ...
 
 // Mode-specific hooks the UI needs outside the mode page.
 Mode& rng_mode(ModeId id);   // mode_rng.cpp
-void rng_coin_style_cycle();  // serial "c": preview the coin face styles
 Mode& clock_mode();          // mode_clock.cpp
 Mode& life_mode();           // mode_life.cpp
 Mode& latch_mode();         // mode_latch.cpp (T004/T022 latch check, from Settings)
