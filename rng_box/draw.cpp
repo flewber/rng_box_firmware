@@ -268,6 +268,27 @@ void seg_time(GFXcanvas1& c, const char* s, int16_t y, const SegLayout& L) {
   }
 }
 
+void text_boxed(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t w, int16_t h, int16_t sp) {
+  static GFXcanvas1 g(48, 48);
+  for (; *s; s++) {
+    const char str[2] = {*s, 0};
+    int16_t bx, by;
+    uint16_t bw, bh;
+    g.setFont(FONT_BIG);
+    g.setTextSize(1);
+    g.getTextBounds(str, 0, 0, &bx, &by, &bw, &bh);
+    g.fillScreen(WHITE);
+    g.setTextColor(BLACK);
+    g.setCursor(-bx, -by);  // the glyph's ink box at 0, 0
+    g.print(str);
+    if (bw && bh)
+      for (int16_t dy = 0; dy < h; dy++)
+        for (int16_t dx = 0; dx < w; dx++)
+          if (!g.getPixel((int16_t)((int32_t)dx * bw / w), (int16_t)((int32_t)dy * bh / h))) c.drawPixel(x + dx, y + dy, BLACK);
+    x += w + sp;
+  }
+}
+
 int16_t seg_text(GFXcanvas1& c, const char* s, int16_t x, int16_t y, int16_t h, float wf) {
   const float w = (int16_t)(h * wf);
   const float t = fminf(h * 0.13f, w * 0.28f), g = t * 0.18f;  // thickness, gap

@@ -53,6 +53,7 @@ void sanitize(Settings& s) {
   if (s.action_always > 1) s.action_always = 0;
   if (s.coin_style >= COIN_STYLE_COUNT) s.coin_style = COIN_LIST;
   if (s.dice_count < 1 || s.dice_count > 6) s.dice_count = 2;
+  if (s.ampm_set > 1 || (s.ampm_set && (s.ampm_h < 4 || s.ampm_w < 2))) s.ampm_set = 0;
   if (s.clock_layout_set > 1 || (s.clock_layout_set && (s.clock_h < 40 || s.clock_w < 20))) s.clock_layout_set = 0;
   if (s.default_action == DefaultAction::BinaryCoinRetired) s.default_action = DefaultAction::Coin;
   if (s.default_action == DefaultAction::TwoDiceRetired) s.default_action = DefaultAction::Dice;
@@ -89,12 +90,23 @@ void settings_defaults(Settings& s) {
 void settings_load() {
   EEPROM.begin(SECTOR);
   Blob b;
-  memcpy(&b, EEPROM.getConstDataPtr(), sizeof b);
-  bool ok = b.magic == MAGIC && b.version == SETTINGS_VERSION && b.size == sizeof(Settings) &&
-            b.crc == crc32((const uint8_t*)&b, offsetof(Blob, crc));
-  // Future versions: migrate older layouts here instead of falling back to defaults.
+  // Accept this version or an older one with a shorter Settings: fields are only ever
+  // appended, and every new field reads 0 = default, so an older record is copied in and
+  // the rest left zero. Its CRC sits right after its own (shorter) payload.
+  const uint8_t* p = EEPROM.getConstDataPtr();
+  memcpy(&b, p, offsetof(Blob, s));
+  const size_t head = offsetof(Blob, s);
+  bool ok = b.magic == MAGIC && b.version >= 1 && b.version <= SETTINGS_VERSION && b.size >= 16 &&
+            b.size <= sizeof(Settings) && b.size % 4 == 0;
   if (ok) {
-    live = b.s;
+    uint32_t crc;
+    memcpy(&crc, p + head + b.size, sizeof crc);
+    ok = crc == crc32(p, head + b.size);
+  }
+  if (ok) {
+    memset(&live, 0, sizeof live);
+    memcpy(&live, p + head, b.size);
+    if (b.version != SETTINGS_VERSION) Serial.printf("[settings] loaded version %u, %u bytes\n", b.version, b.size);
     sanitize(live);
   } else {
     settings_defaults(live);

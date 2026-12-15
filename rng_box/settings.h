@@ -19,7 +19,7 @@ enum class StandbyStyle : uint8_t { Static, Clock, COUNT };  // D006
 
 // Bump SETTINGS_VERSION whenever this struct changes, and add a migration in
 // settings.cpp so a firmware update keeps the user's settings.
-constexpr uint16_t SETTINGS_VERSION = 1;
+constexpr uint16_t SETTINGS_VERSION = 2;  // 2 (0.9.16): AM/PM layout appended; v1 loads as is
 
 struct Settings {
   // General (D006)
@@ -52,6 +52,13 @@ struct Settings {
   // built-in defaults (180, 70, 25, 20, 30: Alec's tuning, 0.9.14); 1 = the five values below.
   uint8_t clock_layout_set, clock_h, clock_w, clock_gap, clock_cgap, clock_edge;
   uint8_t reserved[4];       // room to grow without a version bump (must stay zero)
+  // Version 2 (0.9.16): AM / PM mark on the clock (Digit layout editor). ampm_set 0 = the
+  // built-in defaults. x, y: from the last digit's bottom-right corner to the letters'
+  // top-left (px, may be negative); w, h: each letter's box; sp: gap between the letters.
+  uint8_t ampm_set, ampm_h, ampm_w;
+  int8_t ampm_x, ampm_y;
+  uint8_t ampm_sp;
+  uint8_t reserved2[14];     // room to grow (must stay zero)
 };
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017

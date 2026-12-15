@@ -50,18 +50,21 @@ draw::SegLayout clock_layout() {
   if (!s.clock_layout_set) return LAYOUT_DEFAULT;
   return {s.clock_h, s.clock_w, s.clock_gap, s.clock_cgap, s.clock_edge};
 }
-// AM / PM just below and to the right of the last digit (Alec, 0.9.15): its right end
-// 22 px past the digit's right edge (kept on screen), baseline 22 px below the digits.
-void ampm_mark(GFXcanvas1& c, const char* ampm, int16_t y, const draw::SegLayout& L) {
+// AM / PM just below and to the right of the last digit (Alec, 0.9.15); its size and place
+// are part of the Digit layout (0.9.16). x, y: from the last digit's bottom-right corner to
+// the letters' top-left. Defaults look like 0.9.15 (12 pt letters, right end 22 px past
+// the digit, 5 px below it).
+struct AmpmLayout { int16_t h, w, x, y, sp; };
+constexpr AmpmLayout AMPM_DEFAULT = {17, 15, -11, 5, 3};
+AmpmLayout ampm_layout() {
+  const Settings& s = settings();
+  if (!s.ampm_set) return AMPM_DEFAULT;
+  return {s.ampm_h, s.ampm_w, s.ampm_x, s.ampm_y, s.ampm_sp};
+}
+void ampm_mark(GFXcanvas1& c, const char* ampm, int16_t y, const draw::SegLayout& L, const AmpmLayout& A) {
   if (!*ampm) return;
-  int16_t bx, by;
-  uint16_t bw, bh;
-  c.setFont(draw::FONT_SMALL);
-  c.setTextSize(1);
-  c.getTextBounds(ampm, 0, 0, &bx, &by, &bw, &bh);
-  int16_t right = c.width() - L.edge + 22;
-  if (right > c.width() - 3) right = c.width() - 3;
-  draw::text_at(c, ampm, right - (int16_t)bw - bx, y + L.h + 22, draw::FONT_SMALL);
+  const int16_t right = c.width() - L.edge, bottom = y + L.h;
+  draw::text_boxed(c, ampm, right + A.x, bottom + A.y, A.w, A.h, A.sp);
 }
 
 // h: 180 on the time face; other heights scale every value in proportion.
@@ -70,12 +73,14 @@ void big_time(GFXcanvas1& c, const Civil& l, int16_t y, int16_t h) {
   const char* ampm;
   fmt_time(t, sizeof t, &ampm, l);
   draw::SegLayout L = clock_layout();
+  AmpmLayout A = ampm_layout();
   if (h != 180) {
     const float k = h / 180.0f;
     L = {(int16_t)(L.h * k), (int16_t)(L.w * k), (int16_t)(L.gap * k), (int16_t)(L.cgap * k), (int16_t)(L.edge * k)};
+    A = {(int16_t)(A.h * k), (int16_t)(A.w * k), (int16_t)(A.x * k), (int16_t)(A.y * k), (int16_t)(A.sp * k)};
   }
   draw::seg_time(c, t, y, L);
-  ampm_mark(c, ampm, y, L);
+  ampm_mark(c, ampm, y, L, A);
 }
 
 void date_line(char* out, size_t n, const Civil& l, int64_t utc, bool with_ampm) {
@@ -220,8 +225,10 @@ enum ClockItem : uint8_t { CI_DISPLAY, CI_ZONE, CI_DST, CI_24H, CI_LAYOUT, CI_SE
 
 // Clock settings > Digit layout: a live preview of the time face. Turn changes the
 // selected value by 1 px, click moves to the next one, Back saves and leaves.
-enum LayoutField : uint8_t { LF_H, LF_W, LF_GAP, LF_CGAP, LF_EDGE, LF_SAMPLE, LF_RESET, LF_COUNT };
+enum LayoutField : uint8_t { LF_H, LF_W, LF_GAP, LF_CGAP, LF_EDGE, LF_AH, LF_AW, LF_AX, LF_AY, LF_ASP,
+                             LF_SAMPLE, LF_RESET, LF_COUNT };
 const char* const LF_NAMES[LF_COUNT] = {"Height", "Width", "Digit to digit", "Colon to digit", "Digit to edge",
+                                        "AM/PM height", "AM/PM width", "AM/PM x", "AM/PM y", "AM/PM spacing",
                                         "Sample", "Reset to defaults"};
 const char* const SAMPLES[3] = {"18:88", "8:88", "now"};
 
@@ -306,7 +313,21 @@ class ClockMode : public Mode {
     Settings& s = settings();
     const bool turn = e == Event::TurnCW || e == Event::TurnCCW;
     const int d = e == Event::TurnCW ? 1 : -1;
-    if (turn && lf_ <= LF_EDGE) {
+    if (turn && lf_ >= LF_AH && lf_ <= LF_ASP) {
+      if (!s.ampm_set) {  // first change: start from the defaults
+        s.ampm_set = 1;
+        s.ampm_h = AMPM_DEFAULT.h; s.ampm_w = AMPM_DEFAULT.w; s.ampm_x = AMPM_DEFAULT.x;
+        s.ampm_y = AMPM_DEFAULT.y; s.ampm_sp = AMPM_DEFAULT.sp;
+      }
+      static const int LO[5] = {4, 2, -120, -100, 0}, HI[5] = {80, 60, 60, 80, 40};
+      const int i = lf_ - LF_AH;
+      int cur = i == 0 ? s.ampm_h : i == 1 ? s.ampm_w : i == 2 ? s.ampm_x : i == 3 ? s.ampm_y : s.ampm_sp;
+      int nv = cur + d;
+      if (nv >= LO[i] && nv <= HI[i]) {
+        if (i == 0) s.ampm_h = nv; else if (i == 1) s.ampm_w = nv; else if (i == 2) s.ampm_x = nv;
+        else if (i == 3) s.ampm_y = nv; else s.ampm_sp = nv;
+      }
+    } else if (turn && lf_ <= LF_EDGE) {
       if (!s.clock_layout_set) {  // first change: start from the defaults
         s.clock_layout_set = 1;
         s.clock_h = LAYOUT_DEFAULT.h; s.clock_w = LAYOUT_DEFAULT.w; s.clock_gap = LAYOUT_DEFAULT.gap;
@@ -321,7 +342,8 @@ class ClockMode : public Mode {
     } else if (e == Event::Click) {
       lf_ = (lf_ + 1) % LF_COUNT;  // Reset: click only loops back to Height
     } else if (e == Event::Hold && lf_ == LF_RESET) {
-      s.clock_layout_set = 0;  // hold: back to the defaults
+      s.clock_layout_set = 0;  // hold: digits and AM / PM back to the defaults
+      s.ampm_set = 0;
     } else if (e == Event::Back) {
       settings_save();
       page_ = Page::Settings;
@@ -338,17 +360,22 @@ class ClockMode : public Mode {
       fmt_time(t, sizeof t, &ampm, civil_from_unix(local_from_utc(last_minute_ * 60)));
     } else snprintf(t, sizeof t, "12:00");
     draw::seg_time(c, t, 32, L);
-    if (!settings().clock_24h) ampm_mark(c, "PM", 32, L);  // as on the face
+    if (!settings().clock_24h) ampm_mark(c, "PM", 32, L, ampm_layout());  // as on the face
     char line[48];
-    const int16_t vals[5] = {L.h, L.w, L.gap, L.cgap, L.edge};
-    if (lf_ <= LF_EDGE) snprintf(line, sizeof line, "%s: %d px", LF_NAMES[lf_], vals[lf_]);
+    const AmpmLayout A = ampm_layout();
+    const int16_t vals[10] = {L.h, L.w, L.gap, L.cgap, L.edge, A.h, A.w, A.x, A.y, A.sp};
+    if (lf_ <= LF_ASP) snprintf(line, sizeof line, "%s: %d px", LF_NAMES[lf_], vals[lf_]);
     else if (lf_ == LF_SAMPLE) snprintf(line, sizeof line, "Sample: %s", SAMPLES[sample_]);
     else snprintf(line, sizeof line, "Reset to defaults: hold");
     draw::text_at(c, line, 8, 22, draw::FONT_SMALL);
     snprintf(line, sizeof line, "%d/%d", lf_ + 1, LF_COUNT);
-    draw::text_at(c, line, c.width() - 44, 22, draw::FONT_SMALL);
-    snprintf(line, sizeof line, "%d %d %d %d %d%s", L.h, L.w, L.gap, L.cgap, L.edge,
-             settings().clock_layout_set ? "" : " (defaults)");
+    draw::text_at(c, line, c.width() - 54, 22, draw::FONT_SMALL);
+    if (lf_ >= LF_AH && lf_ <= LF_ASP)
+      snprintf(line, sizeof line, "AM/PM %d %d %d %d %d%s", A.h, A.w, A.x, A.y, A.sp,
+               settings().ampm_set ? "" : " (defaults)");
+    else
+      snprintf(line, sizeof line, "%d %d %d %d %d%s", L.h, L.w, L.gap, L.cgap, L.edge,
+               settings().clock_layout_set ? "" : " (defaults)");
     draw::text_centered(c, line, 262, draw::FONT_SMALL);
     draw::text_centered(c, "turn: change   click: next", 292, draw::FONT_SMALL);
   }
@@ -432,7 +459,7 @@ Mode& clock_mode() { return instance; }
 void clock_render_test(GFXcanvas1& c, const char* t) {
   draw::clear(c);
   draw::seg_time(c, t, 32, clock_layout());
-  ampm_mark(c, "PM", 32, clock_layout());
+  ampm_mark(c, "PM", 32, clock_layout(), ampm_layout());
   draw::text_centered(c, "Mon 14 Dec 2026  UTC-6", 262, draw::FONT_SMALL);
   Serial.printf("[clock] test %s with the saved digit layout\n", t);
 }
