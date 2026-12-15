@@ -331,6 +331,17 @@ ClockMode instance;
 
 Mode& clock_mode() { return instance; }
 
+// Bench aid (serial "Y" = "18:88", "y" = "8:88"): the time face with every segment lit,
+// in the same layout as display mode 0, for checking digit and colon spacing.
+void clock_render_test(GFXcanvas1& c, const char* t) {
+  draw::clear(c);
+  const int16_t h = 180;
+  int16_t w = draw::seg_width(t, h, BIG_WF);
+  draw::seg_text(c, t, (c.width() - w) / 2, 32, h, BIG_WF);
+  draw::text_centered(c, "PM  Mon 14 Dec 2026  UTC-6", 262, draw::FONT_SMALL);
+  Serial.printf("[clock] test %s: %d px wide of %d, starts at x %d\n", t, w, c.width(), (c.width() - w) / 2);
+}
+
 void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low) {
   draw::clear(c);
   face(c, unix_minute, true);

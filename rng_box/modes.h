@@ -65,5 +65,6 @@ void battery_ext_toggle();  // serial "L": bench check of the GP14 load board  /
 // minute, the settings and battery_low: it is re-rendered after a cold boot to restore
 // the old-frame RAM for the next partial refresh (T002).
 void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low);
+void clock_render_test(GFXcanvas1& c, const char* t);  // serial Y / y: "18:88" / "8:88" (spacing check)
 // Default action "Life: load slot X": the next Life enter() loads this slot.
 void life_request_slot(uint8_t slot);

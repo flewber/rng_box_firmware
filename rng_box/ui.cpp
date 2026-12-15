@@ -425,6 +425,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //               wake)
 //   B           dump the battery test log as CSV (T026, tools/battery_log.py)
 //   L           toggle the battery test's GP14 load board (bench check)
+//   Y / y       show "18:88" / "8:88" on the clock face until the next redraw (spacing check)
 static Event serial_debug() {
   while (Serial.available()) {
     char ch = Serial.read();
@@ -437,6 +438,11 @@ static Event serial_debug() {
       case 'g': return Event::Action;
       case 'B': battery_dump(Serial); break;
       case 'L': battery_ext_toggle(); break;
+      case 'Y':  // spacing check: "18:88" or "8:88" on the clock face until the next redraw
+      case 'y':
+        clock_render_test(display_canvas(), ch == 'Y' ? "18:88" : "8:88");
+        display_present(Refresh::Auto);
+        break;
       case 's': {
         const uint8_t* buf = display_shown_canvas().getBuffer();
         const int row = 400 / 8;
