@@ -14,7 +14,11 @@ void text_centered(GFXcanvas1& c, const char* s, int16_t baseline, const GFXfont
 void title(GFXcanvas1& c, const char* s);
 // Vertical list; the selected item gets a black rectangular border (ui-spec section 3).
 // sel outside 0..n-1 highlights nothing.
-void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top);
+// box_w: width of the highlight box (default leaves room for the gear on the right).
+void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top, int16_t box_w = -1);
+// Pop-up list drawn over the current screen (Settings > Action, Life settings): up to 7
+// rows, scroll bar when longer, cursor box on sel, a dot on the saved choice (mark; -1 none).
+void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int mark);
 void gear(GFXcanvas1& c, bool selected);   // always bottom-right
 // A push button: label in a box; selected = thick border (same as the menu highlight).
 void button(GFXcanvas1& c, const char* label, int16_t x, int16_t y, int16_t w, int16_t h, bool selected);

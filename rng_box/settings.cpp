@@ -63,7 +63,7 @@ void settings_defaults(Settings& s) {
   s.default_action = DefaultAction::Coin;  // D027
   s.action_slot = 0;
   s.standby = StandbyStyle::Clock;     // D027
-  s.card_flip_anim = 1;
+  s.flip_anim = 1;
   s.one_in_n = 100;                    // D006
   s.utc_offset_min = -6 * 60;          // D027: US Central
   s.us_dst = 1;                        // D027

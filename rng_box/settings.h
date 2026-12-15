@@ -21,7 +21,7 @@ struct Settings {
   DefaultAction default_action;
   uint8_t action_slot;           // 0..15, for DefaultAction::LifeLoadSlot
   StandbyStyle standby;
-  uint8_t card_flip_anim;     // T008
+  uint8_t flip_anim;          // card and coin flip animations (T008; 0.9.0 adds the coins)
   uint32_t one_in_n;          // 1..999,999,999, default 100 (T008)
   // Clock (D007, T010)
   int16_t utc_offset_min;     // default US Central (D027)

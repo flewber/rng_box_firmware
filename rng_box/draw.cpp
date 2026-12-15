@@ -33,11 +33,17 @@ void text_centered(GFXcanvas1& c, const char* s, int16_t baseline, const GFXfont
 }
 
 void title(GFXcanvas1& c, const char* s) {
-  text_at(c, s, 12, 32, FONT_MED);
+  int16_t bx, by;
+  uint16_t bw, bh;
+  c.setFont(FONT_MED);
+  c.setTextSize(1);
+  c.getTextBounds(s, 0, 0, &bx, &by, &bw, &bh);
+  text_at(c, s, 12, 32, 12 + bx + bw <= c.width() - 4 ? FONT_MED : FONT_SMALL);  // long titles: smaller
   c.drawFastHLine(0, 44, c.width(), BLACK);
 }
 
-void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top) {
+void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top, int16_t box_w) {
+  if (box_w < 0) box_w = c.width() - 28 - 60;
   const int16_t row = 34;
   // Scrolls when the list does not fit: the selected row stays on screen.
   const uint8_t fit = (uint8_t)((c.height() - top) / row);
@@ -47,9 +53,40 @@ void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t t
     int16_t y = top + (i - first) * row;
     text_at(c, items[i], 24, y + 24, FONT_SMALL);
     if (i == sel) {
-      c.drawRect(14, y, c.width() - 28 - 60, row - 4, BLACK);
-      c.drawRect(15, y + 1, c.width() - 30 - 60, row - 6, BLACK);
+      c.drawRect(14, y, box_w, row - 4, BLACK);
+      c.drawRect(15, y + 1, box_w - 2, row - 6, BLACK);
     }
+  }
+}
+
+void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int mark) {
+  const int16_t row = 34;
+  const uint8_t rows = n < 7 ? n : 7;
+  const bool bar = n > rows;
+  const int16_t w = 296, h = rows * row + 16, x = c.width() - w - 8, y = 40;
+  c.fillRect(x, y, w, h, WHITE);
+  for (int k = 0; k < 3; k++) c.drawRect(x + k, y + k, w - 2 * k, h - 2 * k, BLACK);
+  uint8_t first = 0;  // keep the cursor on screen, one row of context where possible
+  if (bar) {
+    if (sel >= rows - 1) first = sel - (rows - 2);
+    if (first + rows > n) first = n - rows;
+  }
+  const int16_t box_w = w - 16 - (bar ? 14 : 0);
+  for (uint8_t i = first; i < first + rows; i++) {
+    int16_t ry = y + 8 + (i - first) * row;
+    if ((int)i == mark) c.fillCircle(x + 18, ry + 16, 5, BLACK);
+    text_at(c, items[i], x + 32, ry + 24, FONT_SMALL);
+    if (i == sel) {
+      c.drawRect(x + 8, ry, box_w, row - 4, BLACK);
+      c.drawRect(x + 9, ry + 1, box_w - 2, row - 6, BLACK);
+    }
+  }
+  if (bar) {  // where the visible rows sit in the whole list
+    const int16_t bx = x + w - 14, by = y + 8, bh = rows * row - 4;
+    c.drawRect(bx, by, 6, bh, BLACK);
+    int16_t th = bh * rows / n;
+    int16_t ty = by + (int32_t)(bh - th) * first / (n - rows);
+    c.fillRect(bx, ty, 6, th, BLACK);
   }
 }
 

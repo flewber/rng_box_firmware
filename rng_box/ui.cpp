@@ -1,6 +1,7 @@
 #include "ui.h"
 #include "config.h"
 #include "display.h"
+#include "anim.h"
 #include "draw.h"
 #include "modes.h"
 #include "power.h"
@@ -8,7 +9,7 @@
 #include "settings.h"
 
 namespace {
-enum class Screen : uint8_t { Home, RngMenu, ModePage, Settings };
+enum class Screen : uint8_t { Home, RngMenu, ModePage, Settings, SimMenu };
 // Awake: interactive. Standby: the standby screen is up and HOLD was released, but the
 // board is still powered (USB, no latch fitted); wakes are detected in software.
 enum class Phase : uint8_t { Awake, Standby };
@@ -23,14 +24,15 @@ uint32_t make_tag(PanelKind k, bool battery_low, uint16_t data) {
   return TAG_MAGIC << 24 | (uint32_t)k << 20 | (uint32_t)battery_low << 16 | data;
 }
 
-const char* const HOME_ITEMS[] = {"RNG", "Clock", "Game of Life"};
+const char* const HOME_ITEMS[] = {"Random Number Generators", "Clock", "Simulations"};
+constexpr uint8_t SIM_COUNT = 1 + anim::COUNT;  // Game of Life, then the animations
 constexpr uint8_t HOME_GEAR = 3;  // cursor index of the gear
-enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_CARD_FLIP, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_STORAGE, SET_ABOUT, SET_COUNT };
+enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_FLIP_ANIM, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_STORAGE, SET_ABOUT, SET_COUNT };
 
 Screen screen = Screen::Home;
 Phase phase = Phase::Awake;
 ModeId cur_mode = ModeId::Coin;
-uint8_t home_sel = 0, rng_sel = 0, set_sel = 0;
+uint8_t home_sel = 0, rng_sel = 0, set_sel = 0, sim_sel = 0;
 bool dirty = true;
 bool picker_open = false;  // Settings > Action pop-up list
 uint8_t picker_sel = 0;
@@ -206,33 +208,15 @@ void pick_apply(Settings& s, uint8_t i) {
 }
 
 void render_picker(GFXcanvas1& c) {
-  const int16_t x = 96, y = 40, w = 296, row = 34, rows = 7;
-  const int16_t h = rows * row + 16;
-  c.fillRect(x, y, w, h, draw::WHITE);
-  c.drawRect(x, y, w, h, draw::BLACK);
-  c.drawRect(x + 1, y + 1, w - 2, h - 2, draw::BLACK);
-  c.drawRect(x + 2, y + 2, w - 4, h - 4, draw::BLACK);
-  uint8_t first = 0;  // keep the cursor on screen, one row of context where possible
-  if (picker_sel >= rows - 1) first = picker_sel - (rows - 2);
-  if (first + rows > PICK_COUNT) first = PICK_COUNT - rows;
-  const uint8_t current = pick_index(settings());
-  for (uint8_t i = first; i < first + rows; i++) {
-    int16_t ry = y + 8 + (i - first) * row;
+  static char names[PICK_COUNT][24];
+  const char* items[PICK_COUNT];
+  for (uint8_t i = 0; i < PICK_COUNT; i++) {
     Settings tmp{};
     pick_apply(tmp, i);
-    if (i == current) c.fillCircle(x + 18, ry + 16, 5, draw::BLACK);  // the saved choice
-    draw::text_at(c, action_name(tmp.default_action, tmp.action_slot), x + 32, ry + 24, draw::FONT_SMALL);
-    if (i == picker_sel) {
-      c.drawRect(x + 8, ry, w - 16 - 14, row - 4, draw::BLACK);
-      c.drawRect(x + 9, ry + 1, w - 18 - 14, row - 6, draw::BLACK);
-    }
+    snprintf(names[i], sizeof names[i], "%s", action_name(tmp.default_action, tmp.action_slot));
+    items[i] = names[i];
   }
-  // Scroll bar on the right edge: where the visible rows sit in the whole list.
-  const int16_t bx = x + w - 14, by = y + 8, bh = rows * row - 4;
-  c.drawRect(bx, by, 6, bh, draw::BLACK);
-  int16_t th = bh * rows / PICK_COUNT;
-  int16_t ty = by + (int32_t)(bh - th) * first / (PICK_COUNT - rows);
-  c.fillRect(bx, ty, 6, th, draw::BLACK);
+  draw::popup(c, items, PICK_COUNT, picker_sel, pick_index(settings()));
 }
 
 // True if the picker took the event. Turn: move; click: choose and close; Back: close
@@ -280,7 +264,7 @@ void handle(Event e) {
       else if (e == Event::Click) {
         if (home_sel == 0) go(Screen::RngMenu);
         else if (home_sel == 1) open_mode(ModeId::Clock);
-        else if (home_sel == 2) open_mode(ModeId::Life);
+        else if (home_sel == 2) go(Screen::SimMenu);
         else { set_sel = 0; go(Screen::Settings); }
       } else if (e == Event::Back) enter_standby();  // D006: Back on Home = standby
       else if (e == Event::Action) run_action();
@@ -289,6 +273,14 @@ void handle(Event e) {
       if (e == Event::TurnCW || e == Event::TurnCCW) { step(rng_sel, RNG_MODE_COUNT, e); dirty = true; }
       else if (e == Event::Click) open_mode((ModeId)rng_sel);
       else if (e == Event::Back) go(Screen::Home);
+      else if (e == Event::Action) run_action();  // D026
+      break;
+    case Screen::SimMenu:
+      if (e == Event::TurnCW || e == Event::TurnCCW) { step(sim_sel, SIM_COUNT, e); dirty = true; }
+      else if (e == Event::Click) {
+        if (sim_sel == 0) open_mode(ModeId::Life);
+        else { sim_select(sim_sel - 1); open_mode(ModeId::Sim); }
+      } else if (e == Event::Back) go(Screen::Home);
       else if (e == Event::Action) run_action();  // D026
       break;
     case Screen::Settings: {
@@ -300,7 +292,7 @@ void handle(Event e) {
         else if (set_sel == SET_ACTION_MODE) s.action_always = !s.action_always;
         else if (set_sel == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
-        else if (set_sel == SET_CARD_FLIP) s.card_flip_anim = !s.card_flip_anim;
+        else if (set_sel == SET_FLIP_ANIM) s.flip_anim = !s.flip_anim;
         else if (set_sel == SET_DIAL) s.dial_reversed = !s.dial_reversed;
         else if (set_sel == SET_LATCH) { open_mode(ModeId::Latch); return; }      // T004/T022
         else if (set_sel == SET_BATTERY) { open_mode(ModeId::Battery); return; }  // T026
@@ -315,7 +307,8 @@ void handle(Event e) {
       Mode& md = mode(cur_mode);
       if (md.on_event(e)) { dirty = true; break; }
       if (e == Event::Back)
-        go(is_rng_mode(cur_mode) ? Screen::RngMenu : is_settings_mode(cur_mode) ? Screen::Settings : Screen::Home);
+        go(is_rng_mode(cur_mode) ? Screen::RngMenu : is_settings_mode(cur_mode) ? Screen::Settings
+           : is_sim_mode(cur_mode) ? Screen::SimMenu : Screen::Home);
       else if (e == Event::Click || e == Event::Action) { md.generate(); dirty = true; }
       break;
     }
@@ -327,14 +320,22 @@ void render(GFXcanvas1& c) {
   switch (screen) {
     case Screen::Home:
       draw::title(c, "RNG box");
-      draw::menu(c, HOME_ITEMS, 3, home_sel < HOME_GEAR ? home_sel : -1, 70);
+      draw::menu(c, HOME_ITEMS, 3, home_sel < HOME_GEAR ? home_sel : -1, 70, c.width() - 28);  // the gear sits below these rows
       draw::gear(c, home_sel == HOME_GEAR);
       break;
     case Screen::RngMenu: {
       const char* items[RNG_MODE_COUNT];
       for (uint8_t i = 0; i < RNG_MODE_COUNT; i++) items[i] = mode((ModeId)i).title();
-      draw::title(c, "RNG");
+      draw::title(c, "Random Number Generators");
       draw::menu(c, items, RNG_MODE_COUNT, rng_sel, 52);
+      break;
+    }
+    case Screen::SimMenu: {
+      const char* items[SIM_COUNT];
+      items[0] = "Game of Life";
+      for (uint8_t i = 1; i < SIM_COUNT; i++) items[i] = anim::title(i - 1);
+      draw::title(c, "Simulations");
+      draw::menu(c, items, SIM_COUNT, sim_sel, 52);
       break;
     }
     case Screen::Settings: {
@@ -343,7 +344,7 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_ACTION], 44, "Action: %s", action_name(s.default_action, s.action_slot));
       snprintf(lines[SET_ACTION_MODE], 44, "Action in modes: %s", s.action_always ? "default" : "own");
       snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
-      snprintf(lines[SET_CARD_FLIP], 44, "Card flip: %s", s.card_flip_anim ? "on" : "off");
+      snprintf(lines[SET_FLIP_ANIM], 44, "RNG flip animations: %s", s.flip_anim ? "on" : "off");
       snprintf(lines[SET_DIAL], 44, "Dial direction: %s", s.dial_reversed ? "reversed" : "normal");
       snprintf(lines[SET_LATCH], 44, "Latch test");
       snprintf(lines[SET_BATTERY], 44, "Battery test");
@@ -474,7 +475,7 @@ void ui_loop() {
     handle(e);
     // Debug trace over USB serial (nothing is sent anywhere else).
     static const char* const EV[] = {"none", "cw", "ccw", "click", "hold", "back", "action", "action hold"};
-    static const char* const SC[] = {"home", "rng menu", "mode page", "settings"};
+    static const char* const SC[] = {"home", "rng menu", "mode page", "settings", "simulations"};
     Serial.printf("[ui] %s -> %s%s%s\n", EV[(int)e], phase == Phase::Standby ? "standby" : SC[(int)screen],
                   screen == Screen::ModePage && phase != Phase::Standby ? ": " : "",
                   screen == Screen::ModePage && phase != Phase::Standby ? mode(cur_mode).title() : "");

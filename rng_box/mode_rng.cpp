@@ -1,7 +1,8 @@
 // RNG modes (T008): coin, binary coin, one die, two dice, a card, 1 in N. Every draw comes
 // from the TRNG driver (D018); trng_uniform uses rejection sampling, so there is no modulo
-// bias. Card draws are independent (D006). The card can flip over from its back (setting
-// card_flip_anim, ui-spec 8).
+// bias. Card draws are independent (D006). With Settings > RNG flip animations on, the card
+// flips over from its back (ui-spec 8) and the coins spin (0.9.0): one partial refresh per
+// frame, from the side shown before to the new result.
 #include <trng.h>
 #include "digit_editor.h"
 #include "draw.h"
@@ -28,23 +29,30 @@ class RngMode : public Mode {
   void generate() override {
     switch (id_) {
       case ModeId::Coin:
-      case ModeId::BinaryCoin: a_ = trng_uniform(2); break;
+      case ModeId::BinaryCoin: {
+        const uint32_t prev = a_;
+        a_ = trng_uniform(2);
+        coin_plan(prev);
+        break;
+      }
       case ModeId::Die: a_ = trng_uniform(6) + 1; break;
       case ModeId::TwoDice: a_ = trng_uniform(6) + 1; b_ = trng_uniform(6) + 1; break;
       case ModeId::Card:
         a_ = trng_uniform(52);  // rank = a % 13, suit = a / 13
-        frame_ = settings().card_flip_anim ? 0 : FLIP_FRAMES - 1;
+        frame_ = settings().flip_anim ? 0 : FLIP_FRAMES - 1;
         rendered_ = false;
         break;
       default: a_ = trng_uniform(n()) + 1; break;       // 1 in N: uniform on [1, N] (D006)
     }
     count_++;
   }
-  // Card flip (ui-spec 8, setting card_flip_anim): one partial refresh per frame, so the
+  // Card flip (ui-spec 8, setting flip_anim): one partial refresh per frame, so the
   // next frame starts only after the previous one has been drawn.
   bool tick(uint32_t now_ms) override {
     (void)now_ms;
-    if (id_ != ModeId::Card || frame_ >= FLIP_FRAMES - 1 || !rendered_) return false;
+    const bool coin = id_ == ModeId::Coin || id_ == ModeId::BinaryCoin;
+    const uint8_t last = coin ? coin_n_ - 1 : FLIP_FRAMES - 1;
+    if (!(coin || id_ == ModeId::Card) || frame_ >= last || !rendered_) return false;
     frame_++;
     rendered_ = false;
     return true;
@@ -93,16 +101,7 @@ class RngMode : public Mode {
     char buf[40];
     switch (id_) {
       case ModeId::Coin:
-      case ModeId::BinaryCoin: {
-        const int16_t cx = c.width() / 2, cy = 162;
-        c.fillCircle(cx, cy, 92, draw::BLACK);
-        c.fillCircle(cx, cy, 86, draw::WHITE);
-        c.drawCircle(cx, cy, 78, draw::BLACK);
-        c.drawCircle(cx, cy, 77, draw::BLACK);
-        if (id_ == ModeId::Coin) draw::text_centered(c, a_ ? "HEADS" : "TAILS", cy + 13, draw::FONT_MED);
-        else draw::text_centered(c, a_ ? "1" : "0", cy + 17, draw::FONT_BIG);
-        break;
-      }
+      case ModeId::BinaryCoin: render_coin(c); break;
       case ModeId::Die:
         draw::die(c, (c.width() - 160) / 2, 80, 160, a_);
         break;
@@ -163,6 +162,68 @@ class RngMode : public Mode {
         if (!card.getPixel((int16_t)((int32_t)dx * CW / w), sy)) c.drawPixel(x0 + dx, y0 + dy, draw::BLACK);
     }
   }
+  // Coin spin (0.9.0): the coin turns about its horizontal axis. Each frame is a height
+  // (fraction of the full coin; 0 = edge on) and the side facing out. From the side shown
+  // before to the result: one half turn if they differ, two if they are the same, so the
+  // spin is 4 or 6 panel updates (about 2 to 3 s).
+  struct CoinFrame { float h; uint8_t side; };
+  static constexpr uint8_t COIN_MAX = 6;
+  CoinFrame coin_[COIN_MAX] = {};
+  uint8_t coin_n_ = 1;
+
+  void coin_plan(uint32_t prev) {
+    const uint8_t p = prev & 1, r = a_ & 1;
+    coin_n_ = 0;
+    if (settings().flip_anim) {
+      coin_[coin_n_++] = {0.45f, p};
+      coin_[coin_n_++] = {0.0f, p};
+      if (p == r) {
+        coin_[coin_n_++] = {0.45f, (uint8_t)!p};
+        coin_[coin_n_++] = {0.0f, p};
+      }
+      coin_[coin_n_++] = {0.45f, r};
+    }
+    coin_[coin_n_++] = {1.0f, r};
+    frame_ = 0;
+    rendered_ = false;
+  }
+
+  void coin_face(GFXcanvas1& t, uint8_t side) const {
+    const int16_t cx = COIN_R, cy = COIN_R;
+    t.fillScreen(draw::WHITE);
+    t.fillCircle(cx, cy, 92, draw::BLACK);
+    t.fillCircle(cx, cy, 86, draw::WHITE);
+    t.drawCircle(cx, cy, 78, draw::BLACK);
+    t.drawCircle(cx, cy, 77, draw::BLACK);
+    if (id_ == ModeId::Coin) draw::text_centered(t, side ? "HEADS" : "TAILS", cy + 13, draw::FONT_MED);
+    else draw::text_centered(t, side ? "1" : "0", cy + 17, draw::FONT_BIG);
+  }
+
+  void render_coin(GFXcanvas1& c) {
+    rendered_ = true;
+    const int16_t cx = c.width() / 2, cy = 162;
+    const CoinFrame& f = coin_[frame_ < coin_n_ ? frame_ : coin_n_ - 1];
+    if (f.h <= 0) {  // edge on: the coin's rim
+      c.fillRoundRect(cx - 92, cy - 5, 184, 10, 4, draw::BLACK);
+      return;
+    }
+    static GFXcanvas1 face(2 * COIN_R + 1, 2 * COIN_R + 1);
+    coin_face(face, f.side);
+    if (f.h >= 1.0f) {  // flat: copy as is
+      for (int16_t y = 0; y < face.height(); y++)
+        for (int16_t x = 0; x < face.width(); x++)
+          if (!face.getPixel(x, y)) c.drawPixel(cx - COIN_R + x, cy - COIN_R + y, draw::BLACK);
+      return;
+    }
+    const int16_t full = face.height(), h = (int16_t)(full * f.h + 0.5f), y0 = cy - h / 2;
+    for (int16_t dy = 0; dy < h; dy++) {  // squash vertically
+      int16_t sy = (int16_t)((dy + 0.5f) * full / h);
+      for (int16_t x = 0; x < face.width(); x++)
+        if (!face.getPixel(x, sy)) c.drawPixel(cx - COIN_R + x, y0 + dy, draw::BLACK);
+    }
+  }
+  static constexpr int16_t COIN_R = 92;
+
   static void card_outline(GFXcanvas1& t) {
     t.fillScreen(draw::WHITE);
     t.fillRoundRect(0, 0, CW, CH, 12, draw::BLACK);

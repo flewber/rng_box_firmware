@@ -9,7 +9,7 @@
 #include "input.h"
 #include "settings.h"
 
-enum class ModeId : uint8_t { Coin, BinaryCoin, Die, TwoDice, Card, OneInN, Clock, Life, Battery, Demo, Latch, COUNT };
+enum class ModeId : uint8_t { Coin, BinaryCoin, Die, TwoDice, Card, OneInN, Clock, Life, Battery, Demo, Latch, Sim, COUNT };
 constexpr uint8_t RNG_MODE_COUNT = 6;  // ModeId 0..5 are the RNG menu entries, in order
 inline bool is_rng_mode(ModeId m) { return (uint8_t)m < RNG_MODE_COUNT; }
 
@@ -51,6 +51,9 @@ Mode& latch_mode();         // mode_latch.cpp (T004/T022 latch check, from Setti
 bool latch_test_boot(WakeSource w, bool rtc_ok);
 Mode& battery_mode();        // mode_battery.cpp (T026, from Settings)
 Mode& demo_mode();           // mode_demo.cpp (T025, from Settings)
+Mode& sim_mode();            // mode_sim.cpp (Home > Simulations, 0.9.0)
+void sim_select(uint8_t i);  // which animation (anim.h index) the next enter() plays
+inline bool is_sim_mode(ModeId m) { return m == ModeId::Life || m == ModeId::Sim; }
 inline bool is_settings_mode(ModeId m) { return m == ModeId::Battery || m == ModeId::Demo || m == ModeId::Latch; }
 // Battery test (T026): the power sink is in the expansion slot (open the logger at boot);
 // "B" serial dump of its log.

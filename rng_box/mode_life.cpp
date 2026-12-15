@@ -322,30 +322,26 @@ class LifeMode : public Mode {
     Settings& s = settings();
     const bool turn = e == Event::TurnCW || e == Event::TurnCCW;
     const int d = e == Event::TurnCW ? 1 : -1;
-    if (editing_) {
+    if (editing_) {  // pop-up list open (0.9.0): turn = move, click = choose, Back = close
       if (turn) {
-        if (sel_ == L_SIZE) {
-          int i = 0;
-          while (i < 4 && SIZES[i] != s.life_cell_px) i++;
-          i += d;
-          if (i >= 0 && i < 5) s.life_cell_px = SIZES[i];
-        } else if (sel_ == L_TIMEOUT) {
-          int v = s.life_timeout_idx + d;
-          if (v >= 0 && v < (int)(sizeof LIFE_TIMEOUT_MIN / sizeof LIFE_TIMEOUT_MIN[0])) s.life_timeout_idx = v;
-        } else if (sel_ == L_FLIPS) {
-          int v = s.life_flip_idx + d;
-          if (v >= 0 && v < (int)(sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])) s.life_flip_idx = v;
-        } else {
-          slot_ = (slot_ + d + 16) % 16;
-        }
+        int v = pop_sel_ + d;
+        if (v >= 0 && v < popup_count()) pop_sel_ = v;
       } else if (e == Event::Click) {
         editing_ = false;
-        if (sel_ == L_SAVE) {
-          snprintf(msg_, sizeof msg_, grid_save(slot_, geom_, g_start) ? "Saved this run's start to slot %X"
-                                                                       : "Could not save slot %X", slot_);
-        } else if (sel_ == L_LOAD) {
-          if (start_from_slot(slot_)) return true;
-          snprintf(msg_, sizeof msg_, "Slot %X is empty", slot_);
+        switch (sel_) {
+          case L_SIZE: s.life_cell_px = SIZES[pop_sel_]; break;
+          case L_TIMEOUT: s.life_timeout_idx = pop_sel_; break;
+          case L_FLIPS: s.life_flip_idx = pop_sel_; break;
+          case L_SAVE:
+            slot_ = pop_sel_;
+            snprintf(msg_, sizeof msg_, grid_save(slot_, geom_, g_start) ? "Saved this run's start to slot %X"
+                                                                         : "Could not save slot %X", slot_);
+            break;
+          case L_LOAD:
+            slot_ = pop_sel_;
+            if (start_from_slot(slot_)) return true;
+            snprintf(msg_, sizeof msg_, "Slot %X is empty", slot_);
+            break;
         }
       } else if (e == Event::Back) {
         editing_ = false;
@@ -362,7 +358,7 @@ class LifeMode : public Mode {
         case L_REGEN: s.life_regen_on_loop = !s.life_regen_on_loop; break;
         case L_COUNT: s.life_always_count = !s.life_always_count; break;
         case L_STATS: s.life_end_stats = !s.life_end_stats; break;
-        default: editing_ = true; break;
+        default: open_popup(); break;
       }
     } else if (e == Event::Back) {
       settings_save();
@@ -374,6 +370,49 @@ class LifeMode : public Mode {
       overlay_until_ = 0;
     }
     return true;  // Action does nothing on the settings page
+  }
+
+  static constexpr uint8_t N_TIMEOUT = sizeof LIFE_TIMEOUT_MIN / sizeof LIFE_TIMEOUT_MIN[0];
+  static constexpr uint8_t N_FLIPS = sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0];
+
+  int popup_count() const {
+    return sel_ == L_SIZE ? 5 : sel_ == L_TIMEOUT ? N_TIMEOUT : sel_ == L_FLIPS ? N_FLIPS : 16;
+  }
+
+  // The saved value, as an index into the pop-up list (-1: no dot).
+  int popup_mark() const {
+    const Settings& s = settings();
+    if (sel_ == L_SIZE) { for (int i = 0; i < 5; i++) if (SIZES[i] == s.life_cell_px) return i; return -1; }
+    if (sel_ == L_TIMEOUT) return s.life_timeout_idx;
+    if (sel_ == L_FLIPS) return s.life_flip_idx;
+    return -1;
+  }
+
+  void open_popup() {
+    editing_ = true;
+    int m = popup_mark();
+    pop_sel_ = m >= 0 ? m : slot_;
+    if (sel_ == L_SAVE || sel_ == L_LOAD)  // which slots hold a grid, read once per opening
+      for (int i = 0; i < 16; i++) slot_px_[i] = grid_load(i, nullptr);
+  }
+
+  static void timeout_text(char* out, size_t n, uint16_t t) {
+    if (t >= 60) snprintf(out, n, "%u h", t / 60); else snprintf(out, n, "%u min", t);
+  }
+
+  void render_popup(GFXcanvas1& c) {
+    static char names[16][24];
+    const char* items[16];
+    const int n = popup_count();
+    for (int i = 0; i < n; i++) {
+      if (sel_ == L_SIZE) snprintf(names[i], 24, "%u px", SIZES[i]);
+      else if (sel_ == L_TIMEOUT) timeout_text(names[i], 24, LIFE_TIMEOUT_MIN[i]);
+      else if (sel_ == L_FLIPS) snprintf(names[i], 24, "%s", FLIP_NAMES[i]);
+      else if (slot_px_[i]) snprintf(names[i], 24, "Slot %X (%d px)", i, slot_px_[i]);
+      else snprintf(names[i], 24, "Slot %X (empty)", i);
+      items[i] = names[i];
+    }
+    draw::popup(c, items, n, pop_sel_, popup_mark());
   }
 
   void end_status(char* out, size_t n) {
@@ -396,23 +435,17 @@ class LifeMode : public Mode {
   void render_settings(GFXcanvas1& c) {
     const Settings& s = settings();
     static char lines[L_COUNT_ITEMS][40];
-    const char* l = editing_ ? "< " : "";
-    const char* r = editing_ ? " >" : "";
-    uint16_t t = LIFE_TIMEOUT_MIN[s.life_timeout_idx];
     char tv[12];
-    if (t >= 60) snprintf(tv, sizeof tv, "%u h", t / 60); else snprintf(tv, sizeof tv, "%u min", t);
-    snprintf(lines[L_SIZE], 40, "Cell size: %s%u px%s", sel_ == L_SIZE ? l : "", s.life_cell_px, sel_ == L_SIZE ? r : "");
+    timeout_text(tv, sizeof tv, LIFE_TIMEOUT_MIN[s.life_timeout_idx]);
+    snprintf(lines[L_SIZE], 40, "Cell size: %u px", s.life_cell_px);
     snprintf(lines[L_WRAP], 40, "Loop borders: %s", s.life_dead_edges ? "off" : "on");
-    snprintf(lines[L_FLIPS], 40, "Random flips: %s%s%s", sel_ == L_FLIPS ? l : "", FLIP_NAMES[s.life_flip_idx], sel_ == L_FLIPS ? r : "");
-    snprintf(lines[L_TIMEOUT], 40, "Standby after: %s%s%s", sel_ == L_TIMEOUT ? l : "", tv, sel_ == L_TIMEOUT ? r : "");
+    snprintf(lines[L_FLIPS], 40, "Random flips: %s", FLIP_NAMES[s.life_flip_idx]);
+    snprintf(lines[L_TIMEOUT], 40, "Standby after: %s", tv);
     snprintf(lines[L_REGEN], 40, "New run at end: %s", s.life_regen_on_loop ? "on" : "off");
     snprintf(lines[L_COUNT], 40, "Always show gen: %s", s.life_always_count ? "on" : "off");
     snprintf(lines[L_STATS], 40, "End-of-run stats: %s", s.life_end_stats ? "on" : "off");
-    snprintf(lines[L_SAVE], 40, "Save start to slot %s%X%s", sel_ == L_SAVE ? l : "", slot_, sel_ == L_SAVE ? r : "");
-    int lp = sel_ == L_LOAD ? grid_load(slot_, nullptr) : -1;
-    if (lp > 0) snprintf(lines[L_LOAD], 40, "Load slot %s%X%s (%d px)", sel_ == L_LOAD ? l : "", slot_, sel_ == L_LOAD ? r : "", lp);
-    else if (lp == 0) snprintf(lines[L_LOAD], 40, "Load slot %s%X%s (empty)", l, slot_, r);
-    else snprintf(lines[L_LOAD], 40, "Load slot");
+    snprintf(lines[L_SAVE], 40, "Save start to a slot");
+    snprintf(lines[L_LOAD], 40, "Load a slot");
     const char* items[L_COUNT_ITEMS];
     for (uint8_t i = 0; i < L_COUNT_ITEMS; i++) items[i] = lines[i];
     draw::title(c, "Life settings");
@@ -420,7 +453,8 @@ class LifeMode : public Mode {
     if (first > L_COUNT_ITEMS - MENU_ROWS) first = L_COUNT_ITEMS - MENU_ROWS;
     if (first < 0) first = 0;
     draw::menu(c, items + first, MENU_ROWS, sel_ - first, 50);
-    if (msg_[0]) draw::text_centered(c, msg_, 296, draw::FONT_SMALL);
+    if (editing_) render_popup(c);
+    else if (msg_[0]) draw::text_centered(c, msg_, 296, draw::FONT_SMALL);
   }
 
   void render_seeding(GFXcanvas1& c) {
@@ -472,7 +506,8 @@ class LifeMode : public Mode {
   uint16_t flip_acc_ = 0;
   LoopFinder::State last_state_ = LoopFinder::State::Idle;
   int pending_slot_ = -1;
-  uint8_t sel_ = 0, slot_ = 0;
+  uint8_t sel_ = 0, slot_ = 0, pop_sel_ = 0;
+  uint8_t slot_px_[16] = {};
   char msg_[48] = "";
 };
 

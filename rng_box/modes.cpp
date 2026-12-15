@@ -6,6 +6,7 @@ Mode& mode(ModeId id) {
   if (id == ModeId::Battery) return battery_mode();
   if (id == ModeId::Demo) return demo_mode();
   if (id == ModeId::Latch) return latch_mode();
+  if (id == ModeId::Sim) return sim_mode();
   return rng_mode(id);
 }
 
