@@ -6,7 +6,7 @@
 
 namespace cfg {
 
-constexpr const char* FW_VERSION = "0.9.24";
+constexpr const char* FW_VERSION = "0.9.25";
 
 // Pin map. Default = the soldered carrier perfboard (planning repo D024, plus D025: HOLD = GP26).
 // Build with -DRNG_BENCH (or #define it above this include) for the old breadboard bench pins.
@@ -39,7 +39,11 @@ constexpr int PIN_VSYS_ADC = 29;    // Pico 2: VSYS / 3
 // Timing.
 constexpr uint32_t IDLE_STANDBY_MS = 10UL * 60UL * 1000UL;  // D006: 10 min, all screens but Life
 constexpr uint32_t LATCH_OFF_WAIT_MS = 5000;  // latch switch-off takes ~2 to 3 s (D014)
-constexpr uint32_t DEBOUNCE_MS = 20;          // T006 may tune
+// Buttons (0.9.24): a press counts on the first low sample; the button is released only
+// after its pin has read high for this long. The Action microswitch chatters (low/high
+// every 1 to 3 ms) for the whole press, so a steady-low debounce lost most presses
+// (2026-12-17 capture: 8 of about 31). No stray lows were seen at rest in any capture.
+constexpr uint32_t RELEASE_MS = 30;
 constexpr uint32_t DIAL_HOLD_MS = 800;        // dial hold = Home (D006); T006 may tune
 constexpr uint32_t ACTION_HOLD_MS = 5000;     // Action button hold = standby (D027)
 constexpr int ENC_STEPS_PER_DETENT = 4;       // measured on the carrier 2026-12-08: 4 per detent, rest state CLK=DT=1

@@ -47,7 +47,10 @@ void enc_isr() {
 void update(Button& b, uint32_t now) {
   bool raw = digitalRead(b.pin) == LOW;
   if (raw != b.raw) { b.raw = raw; b.t_raw = now; }
-  if (now - b.t_raw >= cfg::DEBOUNCE_MS && raw != b.down) {
+  // Press on the first low sample; release only after RELEASE_MS of steady high, so a
+  // chattering contact gives exactly one press (config.h).
+  bool change = b.down ? (!raw && now - b.t_raw >= cfg::RELEASE_MS) : raw;
+  if (change) {
     b.down = raw;
     if (raw) {
       b.t_down = now;
