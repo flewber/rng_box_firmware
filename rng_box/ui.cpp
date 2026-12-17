@@ -327,14 +327,14 @@ void render(GFXcanvas1& c) {
   draw::clear(c);
   switch (screen) {
     case Screen::Home:
-      draw::title(c, "RNG box");
+      draw::title(c, "RNG box", draw::TITLE_ICON_W);
       draw::menu(c, HOME_ITEMS, 3, home_sel < HOME_GEAR ? home_sel : -1, 70, c.width() - 28);  // the gear sits below these rows
       draw::gear(c, home_sel == HOME_GEAR);
       break;
     case Screen::RngMenu: {
       const char* items[RNG_MODE_COUNT];
       for (uint8_t i = 0; i < RNG_MODE_COUNT; i++) items[i] = mode((ModeId)i).title();
-      draw::title(c, "Random Number Generators");
+      draw::title(c, "Random Number Generators", draw::TITLE_ICON_W);
       draw::menu(c, items, RNG_MODE_COUNT, rng_sel, 52);
       break;
     }
@@ -342,7 +342,7 @@ void render(GFXcanvas1& c) {
       const char* items[SIM_COUNT];
       items[0] = "Game of Life";
       for (uint8_t i = 1; i < SIM_COUNT; i++) items[i] = anim::title(i - 1);
-      draw::title(c, "Simulations");
+      draw::title(c, "Simulations", draw::TITLE_ICON_W);
       draw::menu(c, items, SIM_COUNT, sim_sel, 52);
       break;
     }
@@ -361,16 +361,19 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_ABOUT], 44, "About: v%s", cfg::FW_VERSION);
       const char* items[SET_COUNT];
       for (uint8_t i = 0; i < SET_COUNT; i++) items[i] = lines[i];
-      draw::title(c, "Settings");
+      draw::title(c, "Settings", draw::TITLE_ICON_W);
       draw::menu(c, items, SET_COUNT, set_sel, 60);
       if (picker_open) render_picker(c);
       break;
     }
     case Screen::ModePage:
       mode(cur_mode).render(c);
-      break;
+      draw::status(c, power_battery_low());
+      return;
   }
-  draw::status(c, power_battery_low());
+  // Menu screens: battery level, top right (D032). The Settings pop-up starts below it.
+  BatteryLevel b = power_battery_level();
+  draw::battery_icon(c, b.pct, b.usb);
 }
 
 void standby_poll() {

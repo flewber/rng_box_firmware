@@ -15,6 +15,8 @@
 // the box opens this page at boot so a brownout does not end the run.
 // Discharging below 3.00 V for three samples in a row switches the load off (Empty);
 // it comes back after the next charge.
+// Charge: ~% from the T026 curve (power.h, D032): 0% = where the box died on its idle
+// draw after the cutoff, not the cutoff itself.
 // Over USB serial, "B" dumps the log as CSV (tools/battery_log.py). Nothing else is ever
 // sent anywhere.
 #include <LittleFS.h>
@@ -196,6 +198,14 @@ class BatteryMode : public Mode {
     line(b);
     snprintf(b, sizeof b, "Vbat: %.3fV", vbat_ / 1000.0f);
     line(b);
+    // Charge estimate (T011, D032). Under the power sink the pack sags by about 0.1 V
+    // (T026: Vbat 94 to 125 mV, VSYS 132 to 160 mV), so add that back before the lookup.
+    bool load = g_battery_burn;
+    int pct = power_pct_from_mv(vbat_ + (load ? 110 : 0), vsys_ + (load ? 145 : 0),
+                                state_ == CHARGING);
+    if (pct < 0) snprintf(b, sizeof b, "Charge: unknown");
+    else snprintf(b, sizeof b, "Charge: ~%d%%", pct);
+    line(b);
     line(state_ == CHARGING ? "State: Charging" : cut_ ? "State: Empty" : "State: Discharging");
     snprintf(b, sizeof b, "Expansion slot: %s", SLOT_NAME[(int)g_slot]);
     draw::text_at(c, b, 14, y, draw::FONT_SMALL);
@@ -205,6 +215,9 @@ class BatteryMode : public Mode {
     else snprintf(b, sizeof b, "Log %lu, %lu:%02lu h, load %s", (unsigned long)log_count_,
                   (unsigned long)(el / 60), (unsigned long)(el % 60), g_battery_burn ? "on" : "off");
     draw::text_at(c, b, 14, y, draw::FONT_SMALL);
+    y += 32;
+    if (pct >= 0 && state_ == CHARGING) draw::text_at(c, "Charge is rough while charging", 14, y, draw::FONT_SMALL);
+    else if (pct >= 0 && load) draw::text_at(c, "Charge corrected for the sink", 14, y, draw::FONT_SMALL);
   }
 
   Refresh refresh_hint() override {

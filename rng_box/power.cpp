@@ -25,6 +25,61 @@ float power_vsys_volts() {
   return sum / 64.0f * 3.3f / 4095.0f * 3.0f;  // nominal; T011 calibrates under load
 }
 
+namespace {
+constexpr int PIN_VBAT_ADC = 27;       // 100k/100k divider from the pack + (T026)
+constexpr uint16_t NO_DIVIDER_MV = 2000;  // a floating GP27 reads ~1.4 V here
+struct PctRow { uint8_t pct; uint16_t vbat_mv, vsys_mv; };
+// tools/battery_pct_table.py on context/battery/run1-discharge-to-cutoff-2026-12-16.csv
+// (planning repo): sink 25.04 h at ~200 mA, then idle 5.34 h at ~25 mA (2.6% of the
+// charge); sink samples raised by the load drop (Vbat 125 -> 94 mV, VSYS 160 -> 132 mV).
+constexpr PctRow PCT_TABLE[] = {
+  {100, 4101, 4259}, {95, 4037, 4192}, {90, 4013, 4165}, {85, 3997, 4149}, {80, 3975, 4124},
+  {75, 3957, 4105}, {70, 3930, 4077}, {65, 3885, 4030}, {60, 3846, 3989}, {55, 3815, 3954},
+  {50, 3786, 3924}, {45, 3756, 3891}, {40, 3712, 3842}, {35, 3656, 3782}, {30, 3598, 3721},
+  {25, 3550, 3670}, {20, 3501, 3617}, {15, 3439, 3552}, {10, 3371, 3482}, {5, 3245, 3347},
+  {0, 2489, 2547},
+};
+constexpr size_t PCT_ROWS = sizeof PCT_TABLE / sizeof PCT_TABLE[0];
+
+int lookup(uint16_t mv, bool vbat) {
+  auto v = [&](size_t i) { return (int)(vbat ? PCT_TABLE[i].vbat_mv : PCT_TABLE[i].vsys_mv); };
+  if (mv >= v(0)) return 100;
+  if (mv <= v(PCT_ROWS - 1)) return 0;
+  size_t i = 1;
+  while (mv < v(i)) i++;  // v(i) <= mv < v(i - 1)
+  int p0 = PCT_TABLE[i].pct, p1 = PCT_TABLE[i - 1].pct;
+  return p0 + ((int)mv - v(i)) * (p1 - p0) / (v(i - 1) - v(i));
+}
+}  // namespace
+
+uint16_t power_vbat_mv() {
+  analogReadResolution(12);
+  analogRead(PIN_VBAT_ADC);  // discard, as for VSYS
+  delayMicroseconds(50);
+  uint32_t sum = 0;
+  for (int i = 0; i < 64; i++) sum += analogRead(PIN_VBAT_ADC);
+  return (uint16_t)lroundf(sum / 64.0f * 3300.0f / 4095.0f * 2.0f);
+}
+
+int power_pct_from_mv(uint16_t vbat_mv, uint16_t vsys_mv, bool usb) {
+  if (vbat_mv >= NO_DIVIDER_MV) return lookup(vbat_mv, true);
+  if (usb) return -1;  // VSYS is the USB voltage, and there is no divider
+  return lookup(vsys_mv, false);
+}
+
+BatteryLevel power_battery_level() {
+  static BatteryLevel cached{-1, false};
+  static uint32_t at = 0;
+  static bool have = false;
+  if (have && millis() - at < 5000) return cached;
+  bool usb = power_usb_present();
+  uint16_t vsys = (uint16_t)lroundf(power_vsys_volts() * 1000.0f);
+  cached = {(int8_t)power_pct_from_mv(power_vbat_mv(), vsys, usb), usb};
+  at = millis();
+  have = true;
+  return cached;
+}
+
 bool power_battery_low() {
   return false;  // T011: voltage-to-% table for the 5200 mAh pack (D011), true below 15%
 }

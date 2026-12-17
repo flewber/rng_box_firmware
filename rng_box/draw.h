@@ -11,7 +11,12 @@ extern const GFXfont* const FONT_BIG;    // 24 pt
 void clear(GFXcanvas1& c);
 void text_at(GFXcanvas1& c, const char* s, int16_t x, int16_t baseline, const GFXfont* f);
 void text_centered(GFXcanvas1& c, const char* s, int16_t baseline, const GFXfont* f, uint8_t size = 1);
-void title(GFXcanvas1& c, const char* s);
+// right: px kept free at the right end of the title bar (battery icon on menu screens).
+void title(GFXcanvas1& c, const char* s, int16_t right = 0);
+// Battery icon in the title bar, top-right (D032): fill = pct (0..100; -1 unknown: "?"),
+// a lightning bolt inside it on USB. TITLE_ICON_W = title() right margin it needs.
+constexpr int16_t TITLE_ICON_W = 50;
+void battery_icon(GFXcanvas1& c, int pct, bool usb);
 // Vertical list; the selected item gets a black rectangular border (ui-spec section 3).
 // sel outside 0..n-1 highlights nothing.
 // box_w: width of the highlight box (default leaves room for the gear on the right).

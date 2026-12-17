@@ -32,13 +32,13 @@ void text_centered(GFXcanvas1& c, const char* s, int16_t baseline, const GFXfont
   c.setTextSize(1);
 }
 
-void title(GFXcanvas1& c, const char* s) {
+void title(GFXcanvas1& c, const char* s, int16_t right) {
   int16_t bx, by;
   uint16_t bw, bh;
   c.setFont(FONT_MED);
   c.setTextSize(1);
   c.getTextBounds(s, 0, 0, &bx, &by, &bw, &bh);
-  text_at(c, s, 12, 32, 12 + bx + bw <= c.width() - 4 ? FONT_MED : FONT_SMALL);  // long titles: smaller
+  text_at(c, s, 12, 32, 12 + bx + bw <= c.width() - 4 - right ? FONT_MED : FONT_SMALL);  // long titles: smaller
   c.drawFastHLine(0, 44, c.width(), BLACK);
 }
 
@@ -330,6 +330,34 @@ void with_commas(char* out, size_t n, uint32_t v) {
 void arrow_up(GFXcanvas1& c, int16_t cx, int16_t tip_y) {
   c.fillTriangle(cx, tip_y, cx - 24, tip_y + 30, cx + 24, tip_y + 30, BLACK);
   c.fillRect(cx - 8, tip_y + 30, 16, 40, BLACK);
+}
+
+void battery_icon(GFXcanvas1& c, int pct, bool usb) {
+  // Body 36 x 18 with a 2 px outline, tip on the right; sits in the 44 px title bar.
+  const int16_t w = 36, h = 18, x = c.width() - 6 - 4 - w, y = 13;
+  c.fillRect(x, y, w, h, BLACK);
+  c.fillRect(x + 2, y + 2, w - 4, h - 4, WHITE);
+  c.fillRect(x + w, y + 5, 4, h - 10, BLACK);
+  if (pct >= 0) {
+    int16_t inner = w - 8, f = (int16_t)((pct * inner + 50) / 100);
+    if (pct > 0 && f < 2) f = 2;  // a sliver stays visible until 0%
+    c.fillRect(x + 4, y + 4, f, h - 8, BLACK);
+  } else if (!usb) {
+    text_at(c, "?", x + 16, y + 5, nullptr);  // built-in 6 x 8 font: y is the top
+  }
+  if (usb) {  // lightning bolt in the body, inverted so it shows on the fill and off it
+    static const char* const BOLT[] = {
+      "....###", "...###.", "..###..", ".######", "..###..", ".###...", "###....",
+    };
+    const int16_t bx = x + w / 2 - 7, by = y + 2;
+    for (int r = 0; r < 7; r++)
+      for (int k = 0; k < 7; k++)
+        if (BOLT[r][k] == '#')
+          for (int d = 0; d < 4; d++) {  // each cell 2 x 2 px: 14 x 14
+            int16_t px = bx + 2 * k + (d & 1), py = by + 2 * r + (d >> 1);
+            c.drawPixel(px, py, c.getPixel(px, py) ? BLACK : WHITE);
+          }
+  }
 }
 
 void status(GFXcanvas1& c, bool battery_low) {

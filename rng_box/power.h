@@ -9,6 +9,18 @@ bool power_usb_present();   // VBUS sense (GP24)
 float power_vsys_volts();   // VSYS through the onboard /3 divider (T011 calibrates)
 bool power_battery_low();   // battery icon below 15% (D006). T011 stub: always false
 
+// Battery charge estimate (T011, D032). The table comes from the T026 discharge to the
+// very end (tools/battery_pct_table.py): 0% = where the box died on its own idle draw,
+// not the 3.00 V power sink cutoff; 100% = just off the charger. About +/-10%.
+// Vbat = the 100k/100k divider on GP27 (reads the pack on USB too); without it, VSYS
+// (battery only). While charging the reading is rough: the charge current lifts Vbat, and
+// the table was not made from a charge curve.
+uint16_t power_vbat_mv();   // 2 x GP27; under ~2 V means no divider fitted
+// % from raw readings; -1 = unknown (no divider and on USB).
+int power_pct_from_mv(uint16_t vbat_mv, uint16_t vsys_mv, bool usb);
+struct BatteryLevel { int8_t pct; bool usb; };
+BatteryLevel power_battery_level();  // read at most every 5 s, cached between
+
 // Releases HOLD. On battery with the latch fitted the rail drops within ~2 to 3 s and
 // this never returns. It returns if the board is still powered: USB with
 // cfg::STAY_ON_WITH_USB (HOLD is left high), or a bench setup without the latch.
