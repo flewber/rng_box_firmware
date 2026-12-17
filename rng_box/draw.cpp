@@ -352,18 +352,30 @@ void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb) {
   } else if (!usb) {
     text_at(c, "?", x + 16, y + 5, nullptr);  // built-in 6 x 8 font: y is the top
   }
-  if (usb) {  // lightning bolt in the body, inverted so it shows on the fill and off it
+  if (usb) {
+    // Lightning bolt, always black, with a 1 px white border so it stands out on the fill
+    // and on the empty part alike (Alec, 2026-12-17; the 0.9.21 bolt was drawn inverted,
+    // so a half-full battery showed half a white bolt). 10 x 12 px plus the border fits the
+    // 32 x 14 inside of the body without touching the outline.
     static const char* const BOLT[] = {
-      "....###", "...###.", "..###..", ".######", "..###..", ".###...", "###....",
+      "......###.", ".....###..", "....###...", "...###....", "..#######.", ".#######..",
+      "....###...", "...###....", "..###.....", ".###......", "###.......", "##........",
     };
-    const int16_t bx = x + w / 2 - 7, by = y + 2;
-    for (int r = 0; r < 7; r++)
-      for (int k = 0; k < 7; k++)
-        if (BOLT[r][k] == '#')
-          for (int d = 0; d < 4; d++) {  // each cell 2 x 2 px: 14 x 14
-            int16_t px = bx + 2 * k + (d & 1), py = by + 2 * r + (d >> 1);
-            c.drawPixel(px, py, c.getPixel(px, py) ? BLACK : WHITE);
-          }
+    constexpr int BW = 10, BH = 12;
+    const int16_t bx = x + w / 2 - BW / 2, by = y + 3;
+    auto on = [&](int r, int k) { return r >= 0 && r < BH && k >= 0 && k < BW && BOLT[r][k] == '#'; };
+    for (int r = -1; r <= BH; r++)  // border: every pixel next to the bolt (8 neighbours)
+      for (int k = -1; k <= BW; k++) {
+        if (on(r, k)) continue;
+        bool near = false;
+        for (int dr = -1; dr <= 1 && !near; dr++)
+          for (int dk = -1; dk <= 1; dk++)
+            if (on(r + dr, k + dk)) { near = true; break; }
+        if (near) c.drawPixel(bx + k, by + r, WHITE);
+      }
+    for (int r = 0; r < BH; r++)
+      for (int k = 0; k < BW; k++)
+        if (on(r, k)) c.drawPixel(bx + k, by + r, BLACK);
   }
 }
 
