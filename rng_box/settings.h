@@ -62,7 +62,8 @@ struct Settings {
   // clock24_set 0 = the built-in 24 h defaults.
   uint8_t clock24_set, clock24_h, clock24_w, clock24_gap, clock24_cgap, clock24_edge;
   uint8_t ampm_mw;            // 0.9.18: width of the M (0 = same as ampm_w)
-  uint8_t reserved2[7];      // room to grow (must stay zero)
+  uint8_t clock_battery;      // 0.9.23: 1 = battery icon on the clock face (Clock settings > Show battery); 0 = no
+  uint8_t reserved2[6];      // room to grow (must stay zero)
 };
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017

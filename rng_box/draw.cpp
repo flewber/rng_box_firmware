@@ -332,16 +332,23 @@ void arrow_up(GFXcanvas1& c, int16_t cx, int16_t tip_y) {
   c.fillRect(cx - 8, tip_y + 30, 16, 40, BLACK);
 }
 
-void battery_icon(GFXcanvas1& c, int pct, bool usb) {
+int8_t battery_fill_px(int pct) {
+  if (pct < 0) return -1;
+  int f = (pct * BATTERY_FILL_MAX + 50) / 100;
+  if (pct > 0 && f < 2) f = 2;  // a sliver stays visible until 0%
+  return (int8_t)f;
+}
+
+void battery_icon(GFXcanvas1& c, int pct, bool usb) { battery_icon_fill(c, battery_fill_px(pct), usb); }
+
+void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb) {
   // Body 36 x 18 with a 2 px outline, tip on the right; sits in the 44 px title bar.
   const int16_t w = 36, h = 18, x = c.width() - 6 - 4 - w, y = 13;
   c.fillRect(x, y, w, h, BLACK);
   c.fillRect(x + 2, y + 2, w - 4, h - 4, WHITE);
   c.fillRect(x + w, y + 5, 4, h - 10, BLACK);
-  if (pct >= 0) {
-    int16_t inner = w - 8, f = (int16_t)((pct * inner + 50) / 100);
-    if (pct > 0 && f < 2) f = 2;  // a sliver stays visible until 0%
-    c.fillRect(x + 4, y + 4, f, h - 8, BLACK);
+  if (fill >= 0) {
+    c.fillRect(x + 4, y + 4, fill, h - 8, BLACK);
   } else if (!usb) {
     text_at(c, "?", x + 16, y + 5, nullptr);  // built-in 6 x 8 font: y is the top
   }

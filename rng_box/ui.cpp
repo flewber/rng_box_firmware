@@ -16,12 +16,22 @@ enum class Phase : uint8_t { Awake, Standby };
 
 // Panel tag: what the panel shows when the board powers off, kept in the DS3231 scratch
 // (rtc.h) so the next boot can re-render it into the old-frame RAM and use a partial
-// refresh (T002) with no flash write. Layout: magic 8 | kind 4 | battery_low 1 (+3) | data 16.
+// refresh (T002) with no flash write. Layout (0.9.23): magic 7 | kind 2 | battery_low 1 |
+// usb 1 | battery fill 5 (px, 31 = unknown) | data 16. The fill and usb bits let the clock
+// face's battery icon (Clock settings > Show battery) be redrawn exactly. The magic changed
+// from 0.9.22's 8-bit 0xA5 layout, so an old tag is ignored (one full refresh).
 enum class PanelKind : uint8_t { None = 0, StandbyStatic = 1, StandbyClock = 2, White = 3 };
-constexpr uint32_t TAG_MAGIC = 0xA5;
+constexpr uint32_t TAG_MAGIC = 0x4B;
+struct TagBattery { bool low; int8_t fill; bool usb; };
 
-uint32_t make_tag(PanelKind k, bool battery_low, uint16_t data) {
-  return TAG_MAGIC << 24 | (uint32_t)k << 20 | (uint32_t)battery_low << 16 | data;
+TagBattery tag_battery_now() {
+  BatteryLevel b = power_battery_level(true);
+  return {power_battery_low(), draw::battery_fill_px(b.pct), b.usb};
+}
+
+uint32_t make_tag(PanelKind k, const TagBattery& t, uint16_t data) {
+  uint32_t f = t.fill < 0 ? 31 : (uint32_t)t.fill;
+  return TAG_MAGIC << 25 | (uint32_t)k << 23 | (uint32_t)t.low << 22 | (uint32_t)t.usb << 21 | f << 16 | data;
 }
 
 const char* const HOME_ITEMS[] = {"Random Number Generators", "Clock", "Simulations"};
@@ -55,9 +65,12 @@ void render_standby_static(GFXcanvas1& c, bool battery_low) {
 
 // Re-render what the panel shows after a cold boot, from the tag (T002 restore).
 void restore_panel(uint32_t tag) {
-  if ((tag >> 24) != TAG_MAGIC) return;
-  PanelKind kind = (PanelKind)((tag >> 20) & 0x0F);
-  bool battery_low = (tag >> 16) & 1;
+  if ((tag >> 25) != TAG_MAGIC) return;
+  PanelKind kind = (PanelKind)((tag >> 23) & 3);
+  bool battery_low = (tag >> 22) & 1;
+  bool usb = (tag >> 21) & 1;
+  uint8_t f = (tag >> 16) & 31;
+  int8_t fill = f > draw::BATTERY_FILL_MAX ? -1 : (int8_t)f;
   uint16_t data = tag & 0xFFFF;
   GFXcanvas1& c = display_shown_canvas();
   switch (kind) {
@@ -69,7 +82,7 @@ void restore_panel(uint32_t tag) {
       if (!rtc_ok || !rtc_read_unix(now)) return;
       int64_t m = now / 60;
       m -= (uint16_t)((uint16_t)m - data);  // most recent minute with these low 16 bits
-      clock_render_standby(c, m, battery_low);
+      clock_render_standby(c, m, battery_low, fill, usb);
       break;
     }
     case PanelKind::White:
@@ -105,10 +118,10 @@ void minute_tick() {
     return;
   }
   int64_t m = now / 60;
-  bool battery_low = power_battery_low();
-  clock_render_standby(display_canvas(), m, battery_low);
+  TagBattery tb = tag_battery_now();
+  clock_render_standby(display_canvas(), m, tb.low, tb.fill, tb.usb);
   display_present(m % 60 == 0 ? Refresh::Full : Refresh::NoFull);
-  panel_tag = make_tag(PanelKind::StandbyClock, battery_low, (uint16_t)m);
+  panel_tag = make_tag(PanelKind::StandbyClock, tb, (uint16_t)m);
   sleep_now(true);
 }
 
@@ -126,16 +139,16 @@ void enter_standby() {
   leave_current();
   screen = Screen::Home;  // where the next button wake lands
   home_sel = 0;
-  bool battery_low = power_battery_low();
+  TagBattery tb = tag_battery_now();
   bool clock = settings().standby == StandbyStyle::Clock;
   int64_t now;
   if (clock && rtc_ok && rtc_read_unix(now) && rtc_time_valid()) {
-    clock_render_standby(display_canvas(), now / 60, battery_low);
-    panel_tag = make_tag(PanelKind::StandbyClock, battery_low, (uint16_t)(now / 60));
+    clock_render_standby(display_canvas(), now / 60, tb.low, tb.fill, tb.usb);
+    panel_tag = make_tag(PanelKind::StandbyClock, tb, (uint16_t)(now / 60));
   } else {
     clock = false;
-    render_standby_static(display_canvas(), battery_low);
-    panel_tag = make_tag(PanelKind::StandbyStatic, battery_low, 0);
+    render_standby_static(display_canvas(), tb.low);
+    panel_tag = make_tag(PanelKind::StandbyStatic, tb, 0);
   }
   display_present(pending_hint);
   pending_hint = Refresh::Auto;
@@ -151,7 +164,7 @@ void enter_storage() {
   draw::clear(display_canvas());
   display_present(Refresh::Full);
   pending_hint = Refresh::Auto;
-  panel_tag = make_tag(PanelKind::White, false, 0);
+  panel_tag = make_tag(PanelKind::White, TagBattery{false, -1, false}, 0);
   sleep_now(false);
 }
 
@@ -508,7 +521,7 @@ void ui_loop() {
     bool u = power_usb_present();
     if (u == usb_last && u != usb_shown) {
       usb_shown = u;
-      if (screen != Screen::ModePage) {
+      if (screen != Screen::ModePage || cur_mode == ModeId::Clock) {
         power_battery_level(true);
         dirty = true;
       }

@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include "draw.h"
 #include "modes.h"
+#include "power.h"
 #include "rtc.h"
 #include "timeutil.h"
 
@@ -134,9 +135,12 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
   }
   const int64_t utc = unix_minute * 60;
   const Civil l = civil_from_unix(local_from_utc(utc));
+  // Show battery (0.9.23): the icon sits at y 13..31 top right, so the big digits start
+  // lower; in time + Y2038 they are also shorter (150 -> 140 px) to keep the lines below.
+  const bool bat = settings().clock_battery;
   switch (settings().clock_display % 4) {
     case 0:  // time
-      big_time(c, l, 32, 180);
+      big_time(c, l, bat ? 38 : 32, 180);
       date_line(buf, sizeof buf, l, utc, false);  // AM / PM sits under the time
       draw::text_centered(c, buf, 262, draw::FONT_SMALL);
       break;
@@ -152,7 +156,7 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
       break;
     }
     case 2: {  // time big, Y2038 small
-      big_time(c, l, 16, 150);
+      big_time(c, l, bat ? 36 : 16, bat ? 140 : 150);
       date_line(buf, sizeof buf, l, utc, false);  // AM / PM sits under the time
       draw::text_centered(c, buf, 200, draw::FONT_SMALL);
       snprintf(buf, sizeof buf, "0x%08lX", (unsigned long)(uint32_t)utc);
@@ -162,7 +166,7 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
       break;
     }
     default: {  // Y2038 big, time small
-      hex_big(c, utc, 36, 70);
+      hex_big(c, utc, bat ? 40 : 36, 70);
       y2038_line(buf, sizeof buf, utc);
       draw::text_centered(c, buf, 150, draw::FONT_SMALL);
       char t[8];
@@ -229,7 +233,7 @@ class TimeEditor {
   int cur_ = 0;
 };
 
-enum ClockItem : uint8_t { CI_DISPLAY, CI_ZONE, CI_DST, CI_24H, CI_LAYOUT, CI_SET, CI_COUNT };
+enum ClockItem : uint8_t { CI_DISPLAY, CI_ZONE, CI_DST, CI_24H, CI_BATTERY, CI_LAYOUT, CI_SET, CI_COUNT };
 
 // Clock settings > Digit layout: a live preview of the time face. Turn changes the
 // selected value by 1 px, click moves to the next one, Back saves and leaves.
@@ -298,6 +302,10 @@ class ClockMode : public Mode {
     switch (page_) {
       case Page::Face:
         face(c, last_minute_, last_minute_ >= 0);
+        if (settings().clock_battery) {  // D032 icon, top right (Clock settings > Show battery)
+          BatteryLevel b = power_battery_level();
+          draw::battery_icon(c, b.pct, b.usb);
+        }
         if (gear_shown_) draw::gear(c, true);
         break;
       case Page::Settings: render_settings(c); break;
@@ -432,6 +440,7 @@ class ClockMode : public Mode {
         case CI_ZONE: editing_zone_ = true; break;
         case CI_DST: s.us_dst = !s.us_dst; break;
         case CI_24H: s.clock_24h = !s.clock_24h; break;
+        case CI_BATTERY: s.clock_battery = !s.clock_battery; break;
         case CI_LAYOUT: page_ = Page::Layout; lf_ = 0; break;
         case CI_SET: {
           int64_t t;
@@ -459,6 +468,7 @@ class ClockMode : public Mode {
     snprintf(lines[CI_ZONE], 40, editing_zone_ ? "Time zone: < %s >" : "Time zone: %s", z);
     snprintf(lines[CI_DST], 40, "US daylight saving: %s", s.us_dst ? "on" : "off");
     snprintf(lines[CI_24H], 40, "Clock: %s", s.clock_24h ? "24 h" : "12 h");
+    snprintf(lines[CI_BATTERY], 40, "Show battery: %s", s.clock_battery ? "yes" : "no");
     snprintf(lines[CI_SET], 40, "Set time");
     snprintf(lines[CI_LAYOUT], 40, "Digit layout");
     const char* items[CI_COUNT];
@@ -491,8 +501,9 @@ void clock_render_test(GFXcanvas1& c, const char* t) {
   Serial.printf("[clock] test %s with the saved digit layout\n", t);
 }
 
-void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low) {
+void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low, int8_t fill, bool usb) {
   draw::clear(c);
   face(c, unix_minute, true);
-  draw::status(c, battery_low);
+  if (settings().clock_battery) draw::battery_icon_fill(c, fill, usb);
+  else draw::status(c, battery_low);
 }

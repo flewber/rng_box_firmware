@@ -17,6 +17,11 @@ void title(GFXcanvas1& c, const char* s, int16_t right = 0);
 // a lightning bolt inside it on USB. TITLE_ICON_W = title() right margin it needs.
 constexpr int16_t TITLE_ICON_W = 50;
 void battery_icon(GFXcanvas1& c, int pct, bool usb);
+// The same icon from its fill in px (0..BATTERY_FILL_MAX, -1 unknown), so a standby frame
+// can be redrawn exactly from the panel tag after a cold boot.
+constexpr int8_t BATTERY_FILL_MAX = 28;
+int8_t battery_fill_px(int pct);
+void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb);
 // Vertical list; the selected item gets a black rectangular border (ui-spec section 3).
 // sel outside 0..n-1 highlights nothing.
 // box_w: width of the highlight box (default leaves room for the gear on the right).
