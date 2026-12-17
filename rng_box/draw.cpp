@@ -355,15 +355,16 @@ void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb) {
   if (usb) {
     // Lightning bolt, always black, with a 1 px white border so it stands out on the fill
     // and on the empty part alike (Alec, 2026-12-17; the 0.9.21 bolt was drawn inverted,
-    // so a half-full battery showed half a white bolt). 16 x 12 px plus the border fits the
+    // so a half-full battery showed half a white bolt). 12 x 12 px plus the border fits the
     // 32 x 14 inside of the body without touching the outline.
-    // 0.9.27: bolder (strokes 5 to 7 px; the 3 px version looked hollow next to the fill).
+    // 0.9.27: bolder (the 3 px version looked hollow next to the fill); 0.9.28: narrower,
+    // 12 px wide with 5 px strokes (Alec).
     static const char* const BOLT[] = {
-      ".......#######..", "......#######...", ".....#######....", "....#######.....",
-      "..##############", ".##############.", "......######....", ".....######.....",
-      "....#####.......", "...####.........", "..###...........", ".##.............",
+      ".....#####..", "....#####...", "...#####....", "..#####.....",
+      ".###########", "###########.", "....#####...", "...####.....",
+      "...###......", "..###.......", "..##........", ".##.........",
     };
-    constexpr int BW = 16, BH = 12;
+    constexpr int BW = 12, BH = 12;
     const int16_t bx = x + w / 2 - BW / 2, by = y + 3;
     auto on = [&](int r, int k) { return r >= 0 && r < BH && k >= 0 && k < BW && BOLT[r][k] == '#'; };
     for (int r = -1; r <= BH; r++)  // border: every pixel next to the bolt (8 neighbours)
