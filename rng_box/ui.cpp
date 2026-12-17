@@ -446,6 +446,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //               wake)
 //   B           dump the battery test log as CSV (T026, tools/battery_log.py)
 //   L           toggle the battery test's GP14 load board (bench check)
+//   P           print raw button levels on every change for 20 s (wiring check)
 //   Y / y       show "18:88" / "8:88" on the clock face until the next redraw (spacing check)
 static Event serial_debug() {
   while (Serial.available()) {
@@ -459,6 +460,22 @@ static Event serial_debug() {
       case 'g': return Event::Action;
       case 'B': battery_dump(Serial); break;
       case 'L': battery_ext_toggle(); break;
+      case 'P': {  // raw button levels for 20 s, printed on every change (wiring check)
+        uint8_t last = 0xFF;
+        uint32_t t0 = millis();
+        Serial.println("[pins] raw buttons for 20 s (1 = pressed, i.e. pin low)");
+        while (millis() - t0 < 20000) {
+          uint8_t m = input_raw_buttons();
+          if (m != last) {
+            Serial.printf("[pins] %6lu ms  dial %d  action(GP%d) %d  back %d\n", (unsigned long)(millis() - t0),
+                          !!(m & BTN_DIAL), cfg::PIN_ACTION, !!(m & BTN_ACTION), !!(m & BTN_BACK));
+            last = m;
+          }
+          delay(1);
+        }
+        Serial.println("[pins] done");
+        break;
+      }
       case 'Y':  // spacing check: "18:88" or "8:88" on the clock face until the next redraw
       case 'y':
         clock_render_test(display_canvas(), ch == 'Y' ? "18:88" : "8:88");
