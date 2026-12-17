@@ -67,11 +67,11 @@ int power_pct_from_mv(uint16_t vbat_mv, uint16_t vsys_mv, bool usb) {
   return lookup(vsys_mv, false);
 }
 
-BatteryLevel power_battery_level() {
+BatteryLevel power_battery_level(bool fresh) {
   static BatteryLevel cached{-1, false};
   static uint32_t at = 0;
   static bool have = false;
-  if (have && millis() - at < 5000) return cached;
+  if (have && !fresh && millis() - at < 5000) return cached;
   bool usb = power_usb_present();
   uint16_t vsys = (uint16_t)lroundf(power_vsys_volts() * 1000.0f);
   cached = {(int8_t)power_pct_from_mv(power_vbat_mv(), vsys, usb), usb};

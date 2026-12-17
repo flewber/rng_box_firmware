@@ -19,7 +19,8 @@ uint16_t power_vbat_mv();   // 2 x GP27; under ~2 V means no divider fitted
 // % from raw readings; -1 = unknown (no divider and on USB).
 int power_pct_from_mv(uint16_t vbat_mv, uint16_t vsys_mv, bool usb);
 struct BatteryLevel { int8_t pct; bool usb; };
-BatteryLevel power_battery_level();  // read at most every 5 s, cached between
+// Read at most every 5 s, cached between; fresh = read now (USB just came or went).
+BatteryLevel power_battery_level(bool fresh = false);
 
 // Releases HOLD. On battery with the latch fitted the rail drops within ~2 to 3 s and
 // this never returns. It returns if the board is still powered: USB with

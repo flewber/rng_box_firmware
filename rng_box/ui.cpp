@@ -499,6 +499,22 @@ void ui_loop() {
     if (phase == Phase::Standby) return;
   }
   if (screen == Screen::ModePage && mode(cur_mode).tick(now)) dirty = true;
+  // USB plugged in or out: redraw a menu screen so the icon's bolt and level follow
+  // (D032). GP24 is a plain GPIO read; it must read the same twice, 100 ms apart.
+  static bool usb_shown = power_usb_present(), usb_last = usb_shown;
+  static uint32_t usb_poll_ms = 0;
+  if (now - usb_poll_ms >= 100) {
+    usb_poll_ms = now;
+    bool u = power_usb_present();
+    if (u == usb_last && u != usb_shown) {
+      usb_shown = u;
+      if (screen != Screen::ModePage) {
+        power_battery_level(true);
+        dirty = true;
+      }
+    }
+    usb_last = u;
+  }
   if (dirty) {
     dirty = false;
     render(display_canvas());
