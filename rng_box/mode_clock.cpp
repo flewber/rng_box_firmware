@@ -135,7 +135,7 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
   }
   const int64_t utc = unix_minute * 60;
   const Civil l = civil_from_unix(local_from_utc(utc));
-  // Show battery (0.9.23): the icon sits at y 13..31 top right, so the big digits start
+  // Show battery (0.9.23): the icon sits at y 11..32 top right (0.9.29), so the big digits start
   // lower; in time + Y2038 they are also shorter (150 -> 140 px) to keep the lines below.
   const bool bat = settings().clock_battery;
   switch (settings().clock_display % 4) {

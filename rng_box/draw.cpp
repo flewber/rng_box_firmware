@@ -342,30 +342,31 @@ int8_t battery_fill_px(int pct) {
 void battery_icon(GFXcanvas1& c, int pct, bool usb) { battery_icon_fill(c, battery_fill_px(pct), usb); }
 
 void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb) {
-  // Body 36 x 18 with a 2 px outline, tip on the right; sits in the 44 px title bar.
-  const int16_t w = 36, h = 18, x = c.width() - 6 - 4 - w, y = 13;
+  // Body 36 x 22 with a 2 px outline, tip on the right; centred in the 44 px title bar
+  // (0.9.29: 20% taller than the 18 px of 0.9.21, same width, Alec).
+  const int16_t w = 36, h = 22, x = c.width() - 6 - 4 - w, y = 11;
   c.fillRect(x, y, w, h, BLACK);
   c.fillRect(x + 2, y + 2, w - 4, h - 4, WHITE);
-  c.fillRect(x + w, y + 5, 4, h - 10, BLACK);
+  c.fillRect(x + w, y + 6, 4, h - 12, BLACK);
   if (fill >= 0) {
     c.fillRect(x + 4, y + 4, fill, h - 8, BLACK);
   } else if (!usb) {
-    text_at(c, "?", x + 16, y + 5, nullptr);  // built-in 6 x 8 font: y is the top
+    text_at(c, "?", x + 16, y + h / 2 - 4, nullptr);  // built-in 6 x 8 font: y is the top
   }
   if (usb) {
     // Lightning bolt, always black, with a 1 px white border so it stands out on the fill
     // and on the empty part alike (Alec, 2026-12-17; the 0.9.21 bolt was drawn inverted,
-    // so a half-full battery showed half a white bolt). 12 x 12 px plus the border fits the
-    // 32 x 14 inside of the body without touching the outline.
+    // so a half-full battery showed half a white bolt). 12 x 14 px plus the border fits the
+    // 32 x 18 inside of the body without touching the outline.
     // 0.9.27: bolder (the 3 px version looked hollow next to the fill); 0.9.28: narrower,
     // 12 px wide with 5 px strokes (Alec).
     static const char* const BOLT[] = {
-      ".....#####..", "....#####...", "...#####....", "..#####.....",
-      ".###########", "###########.", "....#####...", "...####.....",
+      ".....#####..", "....#####...", "...#####....", "..#####.....", ".#####......",
+      ".###########", "###########.", "....#####...", "....####....", "...####.....",
       "...###......", "..###.......", "..##........", ".##.........",
     };
-    constexpr int BW = 12, BH = 12;
-    const int16_t bx = x + w / 2 - BW / 2, by = y + 3;
+    constexpr int BW = 12, BH = 14;  // 0.9.29: 14 tall with the taller body
+    const int16_t bx = x + w / 2 - BW / 2, by = y + (h - BH) / 2;
     auto on = [&](int r, int k) { return r >= 0 && r < BH && k >= 0 && k < BW && BOLT[r][k] == '#'; };
     for (int r = -1; r <= BH; r++)  // border: every pixel next to the bolt (8 neighbours)
       for (int k = -1; k <= BW; k++) {
