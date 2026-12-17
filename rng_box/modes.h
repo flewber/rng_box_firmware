@@ -73,3 +73,6 @@ void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low, 
 void clock_render_test(GFXcanvas1& c, const char* t);  // serial Y / y: "18:88" / "8:88" (spacing check)
 // Default action "Life: load slot X": the next Life enter() loads this slot.
 void life_request_slot(uint8_t slot);
+
+// Bench statistics (serial D): rolls through the Roll dice page's own roll function.
+void dice_dump(Print& out, uint32_t rolls);

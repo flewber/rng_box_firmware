@@ -11,6 +11,8 @@
 #include "draw.h"
 #include "modes.h"
 
+void dice_roll(uint8_t out[6], uint8_t n);
+
 namespace {
 void arrow(GFXcanvas1& t, int16_t x0, int16_t y0, int16_t x1, int16_t y1) {  // 3 px shaft, filled head
   const float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy), ux = dx / l, uy = dy / l;
@@ -89,9 +91,13 @@ class RngMode : public Mode {
         coin_plan(prev);
         break;
       }
-      case ModeId::Dice:
-        for (uint8_t i = 0; i < 6; i++) dice_[i] = i < dice_n() ? trng_uniform(6) + 1 : 0;
+      case ModeId::Dice: {
+        dice_roll(dice_, dice_n());
+        Serial.print("[rng] dice");  // bench log of every roll (statistics); USB serial only
+        for (uint8_t i = 0; i < dice_n(); i++) Serial.printf(" %u", dice_[i]);
+        Serial.println();
         break;
+      }
       case ModeId::Card:
         a_ = trng_uniform(52);  // rank = a % 13, suit = a / 13
         frame_ = settings().flip_anim ? 0 : FLIP_FRAMES - 1;
@@ -464,6 +470,35 @@ class RngMode : public Mode {
   DigitEditor editor_;
 };
 
+}  // namespace
+
+// One roll of n dice (1..6 each, 0 for the unused slots up to 6), as on the Roll dice page.
+void dice_roll(uint8_t out[6], uint8_t n) {
+  for (uint8_t i = 0; i < 6; i++) out[i] = i < n ? trng_uniform(6) + 1 : 0;
+}
+
+// Bench statistics (serial "D"): `rolls` rolls of the current number of dice, through
+// dice_roll(), printed as digits, 50 rolls a line: "DICE <dice> <rolls>", lines, "END".
+void dice_dump(Print& out, uint32_t rolls) {
+  uint8_t n = settings().dice_count;
+  if (n < 1 || n > 6) n = 2;
+  out.printf("DICE %u %lu\n", n, (unsigned long)rolls);
+  char line[6 * 50 + 1];
+  uint32_t done = 0;
+  while (done < rolls) {
+    int k = 0;
+    for (int r = 0; r < 50 && done < rolls; r++, done++) {
+      uint8_t d[6];
+      dice_roll(d, n);
+      for (uint8_t i = 0; i < n; i++) line[k++] = '0' + d[i];
+    }
+    line[k] = 0;
+    out.println(line);
+  }
+  out.println("END");
+}
+
+namespace {
 RngMode modes[RNG_MODE_COUNT] = {RngMode(ModeId::Coin), RngMode(ModeId::Dice), RngMode(ModeId::Card),
                                  RngMode(ModeId::OneInN)};
 }  // namespace
