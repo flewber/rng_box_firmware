@@ -5,7 +5,7 @@
 #include <Adafruit_GFX.h>
 
 namespace anim {
-constexpr uint8_t COUNT = 8;
+constexpr uint8_t COUNT = 7;
 const char* title(uint8_t i);            // menu line
 const char* caption(uint8_t i);          // one line shown for a few seconds at the start
 void start(uint8_t i);                   // new random start
