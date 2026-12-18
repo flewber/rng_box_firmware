@@ -59,6 +59,7 @@ Mode& demo_mode();           // mode_demo.cpp (T025, from Settings)
 Mode& sim_mode();            // mode_sim.cpp (Home > Simulations, 0.9.0)
 Mode& unlock_mode();         // mode_unlock.cpp (unlock codes, T018, D035)
 Mode& about_mode();          // mode_unlock.cpp (Settings > About)
+bool about_wants_code();     // its LOCKED version was clicked: open code entry (D038)
 bool unlock_mode_unlocked_all();  // the last code was just entered on that page
 void sim_select(uint8_t i);  // which animation (anim.h index) the next enter() plays
 inline bool is_sim_mode(ModeId m) { return m == ModeId::Life || m == ModeId::Sim; }

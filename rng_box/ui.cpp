@@ -445,6 +445,7 @@ void handle(Event e) {
       Mode& md = mode(cur_mode);
       if (md.on_event(e)) {
         dirty = true;
+        if (cur_mode == ModeId::About && about_wants_code()) { open_unlock(Screen::Settings); break; }
         if (md.finished()) {  // the unlock code page is done (D035)
           if (cur_mode == ModeId::Unlock && unlock_mode_unlocked_all()) { home_sel = 0; go(Screen::Home); }  // now the full box
           else go(unlock_return);

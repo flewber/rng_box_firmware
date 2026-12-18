@@ -84,6 +84,32 @@ static void locked_text(GFXcanvas1& c, int16_t x, int16_t baseline) {
   lock_icon(c, x + 22 + bx + (int16_t)bw + 8, baseline);
 }
 
+void locked_centered(GFXcanvas1& c, int16_t baseline) {
+  int16_t bx, by;
+  uint16_t bw, bh;
+  c.setFont(FONT_SMALL);
+  c.setTextSize(1);
+  c.getTextBounds(LOCKED, 0, 0, &bx, &by, &bw, &bh);
+  const int16_t total = 22 + bx + (int16_t)bw + 8 + 14;
+  locked_text(c, (c.width() - total) / 2, baseline);
+}
+
+void input_icon(GFXcanvas1& c, int16_t cx, int16_t cy, char kind) {
+  if (kind == 'A') {  // the Action button: a ring round a dot
+    c.fillCircle(cx, cy, 12, BLACK);
+    c.fillCircle(cx, cy, 9, WHITE);
+    c.fillCircle(cx, cy, 5, BLACK);
+    return;
+  }
+  // A ring with a gap at the top and an arrowhead at one end of the gap, pointing the way
+  // the top of the dial moves: right for clockwise, left for counter-clockwise.
+  const int s = kind == 'R' ? 1 : -1;
+  c.fillCircle(cx, cy, 12, BLACK);
+  c.fillCircle(cx, cy, 9, WHITE);
+  c.fillRect(s > 0 ? cx : cx - 8, cy - 13, 9, 8, WHITE);  // the gap
+  c.fillTriangle(cx - 2 * s, cy - 17, cx - 2 * s, cy - 4, cx + 6 * s, cy - 10, BLACK);
+}
+
 static void item_text(GFXcanvas1& c, const char* s, int16_t x, int16_t baseline) {
   if (s == LOCKED) locked_text(c, x, baseline);
   else text_at(c, s, x, baseline, FONT_SMALL);

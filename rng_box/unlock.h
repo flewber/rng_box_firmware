@@ -7,7 +7,8 @@
 #include <stdint.h>
 
 namespace unlock {
-constexpr uint8_t CODES = 3, CODE_DIGITS = 6;
+constexpr uint8_t CODES = 3;
+constexpr uint8_t MAX_INPUTS = 16;  // the code page takes up to this many inputs (codes are 6, D038)
 
 enum class Feature : uint8_t {
   // Level 1
@@ -28,7 +29,8 @@ bool has(Feature f);
 enum class Result : uint8_t { Invalid, Unlocked, AlreadyUsed };
 // Check a code. Unlocked: the next level is set (and saved), *lvl = that level.
 // AlreadyUsed: *lvl = the level this code unlocked before.
-Result try_code(uint32_t code, uint8_t* lvl);
+// code: the inputs as letters, R (dial CW), L (dial CCW), A (Action), e.g. "RRLARL".
+Result try_code(const char* code, uint8_t* lvl);
 // What a level unlocks, as lines for a text page ("- Game of Life\n...").
 const char* level_items(uint8_t lvl);
 

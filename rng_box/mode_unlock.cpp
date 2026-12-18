@@ -1,14 +1,16 @@
 // Enter unlock code (T018, D035). Reached from any LOCKED row and from Settings > Enter
 // unlock code while the box is in locked demo mode.
-//   Code: six digits on the digit editor (turn = digit, click = next, then [Unlock]).
-//   Only the dial click enters: the Action button does nothing here, so the click is the
-//   one way to select (Alec's idea: it quietly teaches the dial click).
+//   Code (D038): a sequence of inputs, each a dial step clockwise, a dial step
+//   counter-clockwise, or an Action press; shown as icons. Back deletes the last input
+//   (Back with none: leave). The dial click enters it (Alec's idea: it quietly teaches the
+//   dial click). Nothing on the page says how many inputs a code has (6); up to
+//   MAX_INPUTS are taken, so the limit does not give it away.
 //   A new valid code raises the level and lists what it unlocked. A used code says what
 //   it unlocked before. A wrong code says so and keeps the digits for another try.
 //   The last code: "Everything is unlocked", then the source-code QR, then Home.
 //   Result pages: click or Back to go on.
 #include <stdio.h>
-#include "digit_editor.h"
+#include <string.h>
 #include "draw.h"
 #include "modes.h"
 #include "qr_code.h"
@@ -20,7 +22,8 @@ class UnlockMode : public Mode {
   const char* title() const override { return "Enter unlock code"; }
   void enter() override {
     page_ = Page::Edit;
-    ed_.begin(0, unlock::CODE_DIGITS, false, "Unlock");
+    n_ = 0;
+    seq_[0] = 0;
     hint_ = nullptr;
     finished_ = false;
     went_full_ = false;
@@ -30,21 +33,31 @@ class UnlockMode : public Mode {
   bool unlocked_all() const { return went_full_; }
 
   bool on_event(Event e) override {
-    if (e == Event::Action) return true;  // only the dial click enters (D035)
     const bool go_on = e == Event::Click || e == Event::Back;
     switch (page_) {
       case Page::Edit: {
-        DigitEditor::Result r = ed_.on_event(e);
-        if (r == DigitEditor::Result::Cancelled) { finished_ = true; return true; }
-        if (r != DigitEditor::Result::Saved) return true;
+        char k = e == Event::TurnCW ? 'R' : e == Event::TurnCCW ? 'L' : e == Event::Action ? 'A' : 0;
+        if (k) {
+          if (n_ < unlock::MAX_INPUTS) { seq_[n_++] = k; seq_[n_] = 0; }
+          hint_ = nullptr;
+          return true;
+        }
+        if (e == Event::Back) {
+          if (!n_) { finished_ = true; return true; }
+          seq_[--n_] = 0;
+          hint_ = nullptr;
+          return true;
+        }
+        if (e != Event::Click || !n_) return true;
         uint8_t lvl = 0;
-        unlock::Result res = unlock::try_code(ed_.value(), &lvl);
+        unlock::Result res = unlock::try_code(seq_, &lvl);
+        n_ = 0;
+        seq_[0] = 0;
         Serial.printf("[unlock] code entered: %s, level %u\n",
                       res == unlock::Result::Invalid ? "not valid" : res == unlock::Result::Unlocked ? "unlocked" : "already used",
                       lvl);
         if (res == unlock::Result::Invalid) {
           hint_ = "That is not a valid code";
-          ed_.begin(ed_.value(), unlock::CODE_DIGITS, false, "Unlock");
           return true;
         }
         lvl_ = lvl;
@@ -69,7 +82,7 @@ class UnlockMode : public Mode {
     static char buf[400];
     switch (page_) {
       case Page::Edit:
-        ed_.render(c, "Enter unlock code", hint_ ? hint_ : "6 digits, from a present");
+        render_edit(c);
         return;
       case Page::Unlocked:
         snprintf(buf, sizeof buf, "You unlocked:\n%s\n\nClick to continue.", unlock::level_items(lvl_));
@@ -96,6 +109,21 @@ class UnlockMode : public Mode {
  private:
   enum class Page : uint8_t { Edit, Unlocked, Used, Final, Qr };
 
+  // The inputs so far as icons, up to 8 a row, centred, with a cursor bar after the last.
+  void render_edit(GFXcanvas1& c) {
+    draw::title(c, "Enter unlock code");
+    constexpr int16_t STEP = 40, PER_ROW = 8, ROW_H = 52, TOP = 100;
+    for (uint8_t i = 0; i <= n_ && i < unlock::MAX_INPUTS; i++) {
+      const uint8_t row = i / PER_ROW, col = i % PER_ROW;
+      const uint8_t in_row = (n_ >= (row + 1) * PER_ROW) ? PER_ROW : (n_ - row * PER_ROW) + 1;
+      const int16_t x0 = (c.width() - (in_row - 1) * STEP) / 2, cx = x0 + col * STEP, cy = TOP + row * ROW_H;
+      if (i < n_) draw::input_icon(c, cx, cy, seq_[i]);
+      else c.fillRect(cx - 10, cy + 16, 20, 4, draw::BLACK);  // where the next input goes
+    }
+    draw::text_centered(c, hint_ ? hint_ : "Turn the dial or press Action", 222, draw::FONT_SMALL);
+    draw::text_centered(c, "Back: undo     Click: enter", 266, draw::FONT_SMALL);
+  }
+
   // The source repo as a QR code, 6 px a module, with the URL under it.
   void render_qr(GFXcanvas1& c) {
     draw::title(c, "The source code");
@@ -115,7 +143,8 @@ class UnlockMode : public Mode {
     draw::text_centered(c, "Click to finish", 294, draw::FONT_TINY);
   }
 
-  DigitEditor ed_;
+  char seq_[unlock::MAX_INPUTS + 1] = {};
+  uint8_t n_ = 0;
   Page page_ = Page::Edit;
   const char* hint_ = nullptr;
   uint8_t lvl_ = 0;
@@ -132,7 +161,8 @@ UnlockMode g_unlock;
 class AboutMode : public Mode {
  public:
   const char* title() const override { return "About"; }
-  void enter() override { finished_ = false; boxed_ = false; details_ = false; }
+  void enter() override { finished_ = false; boxed_ = false; details_ = false; open_code_ = false; }
+  bool wants_code() { bool w = open_code_; open_code_ = false; return w; }
   void generate() override {}
   bool finished() const override { return finished_; }
   bool on_event(Event e) override {
@@ -141,7 +171,10 @@ class AboutMode : public Mode {
       return true;
     }
     if (e == Event::TurnCW || e == Event::TurnCCW) boxed_ = true;
-    else if (e == Event::Click && boxed_) details_ = true;
+    else if (e == Event::Click && boxed_) {
+      if (unlock::full()) details_ = true;
+      else open_code_ = true;  // a LOCKED version opens code entry, like every LOCKED row
+    }
     else if (e == Event::Back) finished_ = true;
     return true;
   }
@@ -152,14 +185,17 @@ class AboutMode : public Mode {
     if (!details_) {
       draw::emblem_centered(c, 6);
       draw::text_centered(c, "Created by Alec", 244, draw::FONT_MED);
-      draw::text_centered(c, v, 284, draw::FONT_SMALL);
+      // User access levels 4 to 2 (two or more codes left): no version, just LOCKED (D038).
+      const bool show_v = unlock::access_level() <= 1;
+      if (show_v) draw::text_centered(c, v, 284, draw::FONT_SMALL);
+      else draw::locked_centered(c, 284);
       if (boxed_) {
         int16_t bx, by;
         uint16_t bw, bh;
         c.setFont(draw::FONT_SMALL);
         c.setTextSize(1);
-        c.getTextBounds(v, 0, 0, &bx, &by, &bw, &bh);
-        const int16_t w = (int16_t)bw + 24, x = (c.width() - w) / 2;
+        c.getTextBounds(show_v ? v : "LOCKED", 0, 0, &bx, &by, &bw, &bh);
+        const int16_t w = (int16_t)bw + (show_v ? 24 : 70), x = (c.width() - w) / 2;
         c.drawRect(x, 260, w, 34, draw::BLACK);
         c.drawRect(x + 1, 261, w - 2, 32, draw::BLACK);
       }
@@ -184,12 +220,13 @@ class AboutMode : public Mode {
   }
 
  private:
-  bool finished_ = false, boxed_ = false, details_ = false;
+  bool finished_ = false, boxed_ = false, details_ = false, open_code_ = false;
 };
 AboutMode g_about;
 }  // namespace
 
 Mode& about_mode() { return g_about; }
+bool about_wants_code() { return g_about.wants_code(); }
 
 Mode& unlock_mode() { return g_unlock; }
 bool unlock_mode_unlocked_all() { return g_unlock.unlocked_all(); }

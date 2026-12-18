@@ -34,6 +34,11 @@ void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t t
 // padlock, "LOCKED", a padlock (D035).
 extern const char* const LOCKED;
 void lock_icon(GFXcanvas1& c, int16_t x, int16_t baseline);  // 14 x 18 px, bottom on the baseline
+// "<lock> LOCKED <lock>" centred on the screen, text baseline at y.
+void locked_centered(GFXcanvas1& c, int16_t baseline);
+// Unlock code inputs (D038), centred on (cx, cy), about 26 px: 'R' clockwise arrow,
+// 'L' counter-clockwise arrow, 'A' the Action button.
+void input_icon(GFXcanvas1& c, int16_t cx, int16_t cy, char kind);
 // Alec's emblem (D017), drawn at `scale` (1 = 200 x 200 px, 2 = 100 x 100) from (x, y).
 void emblem(GFXcanvas1& c, int16_t x, int16_t y, uint8_t scale = 1);
 // The emblem (full size) with the point at its top on the screen's centre line (Alec,

@@ -6,7 +6,7 @@
 
 namespace cfg {
 
-constexpr const char* FW_VERSION = "0.9.37";
+constexpr const char* FW_VERSION = "0.9.38";
 
 // Pin map. Default = the soldered carrier perfboard (planning repo D024, plus D025: HOLD = GP26).
 // Build with -DRNG_BENCH (or #define it above this include) for the old breadboard bench pins.
