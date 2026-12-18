@@ -7,6 +7,7 @@
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
 #include "emblem.h"
+#include "panel_icons.h"
 
 namespace draw {
 const GFXfont* const FONT_SMALL = &FreeSansBold12pt7b;
@@ -95,19 +96,16 @@ void locked_centered(GFXcanvas1& c, int16_t baseline) {
 }
 
 void input_icon(GFXcanvas1& c, int16_t cx, int16_t cy, char kind) {
-  if (kind == 'A') {  // the Action button: a ring round a dot
-    c.fillCircle(cx, cy, 12, BLACK);
-    c.fillCircle(cx, cy, 9, WHITE);
-    c.fillCircle(cx, cy, 5, BLACK);
+  if (kind == 'A') {  // the Action button: a thin ring round a big dot (Alec, 2026-12-18)
+    c.fillCircle(cx, cy, 13, BLACK);
+    c.fillCircle(cx, cy, 11, WHITE);
+    c.fillCircle(cx, cy, 8, BLACK);
     return;
   }
-  // A ring with a gap at the top and an arrowhead at one end of the gap, pointing the way
-  // the top of the dial moves: right for clockwise, left for counter-clockwise.
-  const int s = kind == 'R' ? 1 : -1;
-  c.fillCircle(cx, cy, 12, BLACK);
-  c.fillCircle(cx, cy, 9, WHITE);
-  c.fillRect(s > 0 ? cx : cx - 8, cy - 13, 9, 8, WHITE);  // the gap
-  c.fillTriangle(cx - 2 * s, cy - 17, cx - 2 * s, cy - 4, cx + 6 * s, cy - 10, BLACK);
+  // The dial arrows printed on the box (assets/panel-icons), centred on (cx, cy).
+  const bool cw = kind == 'R';
+  const int16_t w = cw ? ICON_CW_W : ICON_CCW_W, h = cw ? ICON_CW_H : ICON_CCW_H;
+  c.drawBitmap(cx - w / 2, cy - h / 2, cw ? ICON_CW : ICON_CCW, w, h, BLACK);
 }
 
 static void item_text(GFXcanvas1& c, const char* s, int16_t x, int16_t baseline) {

@@ -13,6 +13,7 @@
 #include <string.h>
 #include "draw.h"
 #include "modes.h"
+#include "panel_icons.h"
 #include "qr_code.h"
 #include "unlock.h"
 
@@ -112,7 +113,7 @@ class UnlockMode : public Mode {
   // The inputs so far as icons, up to 8 a row, centred, with a cursor bar after the last.
   void render_edit(GFXcanvas1& c) {
     draw::title(c, "Enter unlock code");
-    constexpr int16_t STEP = 40, PER_ROW = 8, ROW_H = 52, TOP = 100;
+    constexpr int16_t STEP = 46, PER_ROW = 8, ROW_H = 52, TOP = 100;
     for (uint8_t i = 0; i <= n_ && i < unlock::MAX_INPUTS; i++) {
       const uint8_t row = i / PER_ROW, col = i % PER_ROW;
       const uint8_t in_row = (n_ >= (row + 1) * PER_ROW) ? PER_ROW : (n_ - row * PER_ROW) + 1;
@@ -121,7 +122,28 @@ class UnlockMode : public Mode {
       else c.fillRect(cx - 10, cy + 16, 20, 4, draw::BLACK);  // where the next input goes
     }
     draw::text_centered(c, hint_ ? hint_ : "Turn the dial or press Action", 222, draw::FONT_SMALL);
-    draw::text_centered(c, "Back: undo     Click: enter", 266, draw::FONT_SMALL);
+    hint_line(c, 266);
+  }
+
+  // "<Back icon> undo     <click icon> enter", with the icons printed on the box.
+  static void hint_line(GFXcanvas1& c, int16_t baseline) {
+    c.setFont(draw::FONT_SMALL);
+    c.setTextSize(1);
+    int16_t bx, by;
+    uint16_t uw, ew, bh;
+    c.getTextBounds("undo", 0, 0, &bx, &by, &uw, &bh);
+    c.getTextBounds("enter", 0, 0, &bx, &by, &ew, &bh);
+    constexpr int16_t PAD = 8, GAP = 40;
+    const int16_t total = ICON_BACK_W + PAD + (int16_t)uw + GAP + ICON_CLICK_W + PAD + (int16_t)ew;
+    int16_t x = (c.width() - total) / 2;
+    const int16_t mid = baseline - 8;  // middle of lower-case letters
+    c.drawBitmap(x, mid - ICON_BACK_H / 2, ICON_BACK, ICON_BACK_W, ICON_BACK_H, draw::BLACK);
+    x += ICON_BACK_W + PAD;
+    draw::text_at(c, "undo", x, baseline, draw::FONT_SMALL);
+    x += (int16_t)uw + GAP;
+    c.drawBitmap(x, mid - ICON_CLICK_H / 2 - 2, ICON_CLICK, ICON_CLICK_W, ICON_CLICK_H, draw::BLACK);
+    x += ICON_CLICK_W + PAD;
+    draw::text_at(c, "enter", x, baseline, draw::FONT_SMALL);
   }
 
   // The source repo as a QR code, 6 px a module, with the URL under it.
