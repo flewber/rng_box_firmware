@@ -2,14 +2,19 @@
 // Life-like animations from T028 (anim.cpp); this mode plays one of the animations.
 // Each run starts from TRNG bits (D018, D019: no PRNG) and advances one step per panel
 // update; a caption names it for the first 6 s.
-//   Click or Action: new random start. Turn: next or previous simulation. Back: the
-//   Simulations menu. Standby after the Life "Standby after" setting.
+//   Click or Action: new random start. Back: the Simulations menu. Standby after the Life
+//   "Standby after" setting.
+//   T032 (Alec 2026-12-17): turning no longer switches simulation (pick another from the
+//   Simulations menu). A turn shows the info icon (bottom right; these have no settings,
+//   so no gear) for 8 s; click on it opens the info page (the rule, how cells are made),
+//   which pauses the animation. On the info page: turn = next or previous page, click or
+//   Back = back to the animation.
 #include "anim.h"
 #include "draw.h"
 #include "modes.h"
 
 namespace {
-constexpr uint32_t CAPTION_MS = 6000, HOLD_START_MS = 1000;
+constexpr uint32_t CAPTION_MS = 6000, HOLD_START_MS = 1000, ICON_MS = 8000;
 
 class SimMode : public Mode {
  public:
@@ -19,26 +24,43 @@ class SimMode : public Mode {
   void generate() override { start(); }
 
   bool on_event(Event e) override {
-    if (e != Event::TurnCW && e != Event::TurnCCW) return false;
-    sel_ = (sel_ + (e == Event::TurnCW ? 1 : anim::COUNT - 1)) % anim::COUNT;
-    start();
-    return true;
+    const bool turn = e == Event::TurnCW || e == Event::TurnCCW;
+    if (info_) {
+      if (turn) {
+        int p = info_page_ + (e == Event::TurnCW ? 1 : -1);
+        if (p >= 0 && p < info_pages_) info_page_ = p;
+      } else if (e == Event::Click || e == Event::Back) {
+        info_ = false;
+      }
+      return true;  // Action does nothing here
+    }
+    if (turn) { icon_until_ = millis() + ICON_MS; if (!icon_until_) icon_until_ = 1; return true; }
+    if (e == Event::Click && icon_until_) { info_ = true; info_page_ = 0; icon_until_ = 0; return true; }
+    return false;  // click and Action: new start; Back: the Simulations menu
   }
 
   bool tick(uint32_t now) override {
-    if ((int32_t)(now - hold_until_) < 0) return false;
+    if (info_) return false;  // paused under the info page
+    bool icon_off = icon_until_ && (int32_t)(now - icon_until_) >= 0;
+    if (icon_off) icon_until_ = 0;
+    if ((int32_t)(now - hold_until_) < 0) return icon_off;
     bool caption_off = caption_until_ && (int32_t)(now - caption_until_) >= 0;
     if (caption_off) caption_until_ = 0;
-    return anim::frame(sel_) || caption_off;
+    return anim::frame(sel_) || caption_off || icon_off;
   }
 
   void render(GFXcanvas1& c) override {
+    if (info_) {
+      info_pages_ = draw::text_page(c, anim::title(sel_), anim::info(sel_), info_page_);
+      return;
+    }
     anim::render(sel_, c);
     if (caption_until_) {
       c.fillRect(0, c.height() - 30, c.width(), 30, draw::WHITE);
       c.drawFastHLine(0, c.height() - 31, c.width(), draw::BLACK);
       draw::text_at(c, anim::caption(sel_), 6, c.height() - 8, draw::FONT_SMALL);
     }
+    if (icon_until_) draw::info_icon(c, true, false);
   }
 
   Refresh refresh_hint() override {
@@ -54,6 +76,8 @@ class SimMode : public Mode {
     uint32_t t0 = millis();
     anim::start(sel_);
     full_next_ = true;
+    info_ = false;
+    icon_until_ = 0;
     hold_until_ = millis() + HOLD_START_MS;
     caption_until_ = millis() + CAPTION_MS;
     if (!caption_until_) caption_until_ = 1;
@@ -61,8 +85,9 @@ class SimMode : public Mode {
   }
 
   uint8_t sel_ = 0;
-  uint32_t hold_until_ = 0, caption_until_ = 0;
-  bool full_next_ = true;
+  uint32_t hold_until_ = 0, caption_until_ = 0, icon_until_ = 0;
+  bool full_next_ = true, info_ = false;
+  uint8_t info_page_ = 0, info_pages_ = 1;
 };
 
 SimMode g_sim;

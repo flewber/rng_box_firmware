@@ -7,6 +7,7 @@ constexpr uint16_t WHITE = 1, BLACK = 0;
 extern const GFXfont* const FONT_SMALL;  // 12 pt
 extern const GFXfont* const FONT_MED;    // 18 pt
 extern const GFXfont* const FONT_BIG;    // 24 pt
+extern const GFXfont* const FONT_TINY;   // 9 pt, for running text (info pages)
 
 void clear(GFXcanvas1& c);
 void text_at(GFXcanvas1& c, const char* s, int16_t x, int16_t baseline, const GFXfont* f);
@@ -30,6 +31,14 @@ void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t t
 // rows, scroll bar when longer, cursor box on sel, a dot on the saved choice (mark; -1 none).
 void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int mark);
 void gear(GFXcanvas1& c, bool selected);   // always bottom-right
+// Information icon (an "i" in a circle, T032), same size and selection box as the gear.
+// above_gear: sits right above the gear; otherwise in the gear's bottom-right corner.
+// Clears its own 58 x 58 square first.
+void info_icon(GFXcanvas1& c, bool selected, bool above_gear);
+// A page of word-wrapped running text under a title (info pages, T032). '\n' ends a
+// line ("\n\n" leaves a blank one). Draws page `page` (0-based) and returns how many
+// pages the text takes; with more than one, a footer shows "page 1 of 2".
+uint8_t text_page(GFXcanvas1& c, const char* title_s, const char* text, uint8_t page);
 // A push button: label in a box; selected = thick border (same as the menu highlight).
 void button(GFXcanvas1& c, const char* label, int16_t x, int16_t y, int16_t w, int16_t h, bool selected);
 // Die face with pips, top-left at (x, y), size x size px, value 1..6.

@@ -9,9 +9,11 @@
 //   the final loop (mu) and its period (lambda), comparing whole grids (D021). The shown
 //   run ends when it reaches mu: then a new run starts (setting), after the optional
 //   stats card (D016).
-// - Dial turn shows the gear (bottom right) and the generation count (bottom left), both
-//   hidden 8 s after the last input (D016). Click with the gear shown opens the Life
-//   settings; otherwise click and Action start a new run.
+// - Dial turn shows the gear (bottom right), the info icon above it (T032) and the
+//   generation count (bottom left), all hidden 8 s after the last input (D016). The first
+//   turn selects the gear; further turns move between gear and info. Click opens the
+//   selected one (Life settings, or the info page on the rule); with them hidden, click
+//   and Action start a new run. Info page: turn = page, click or Back = back to the run.
 // - Save slots 0 to F hold the full starting grid, its cell size and its border mode
 //   (D019), as files in the LittleFS area of flash, written only when the user saves.
 // - Random flips (0.6.0): an optional rate of single-cell flips at random TRNG-picked
@@ -35,6 +37,16 @@ Grid g_cur, g_spare, g_start, g_next;
 
 // reserved[0]: 1 = dead edges, 0 = borders loop (all slots saved before 0.6.0 have 0).
 struct SlotHeader { uint32_t magic; uint8_t version, px, reserved[2]; uint16_t w, h; };
+
+// Info page (T032).
+const char* const INFO_TEXT =
+    "Conway's Game of Life, rule B3/S23. Each generation, every cell counts its 8 "
+    "neighbours, and all cells change at once:\n"
+    "- a dead (white) cell is born with exactly 3;\n"
+    "- a live (black) cell survives with 2 or 3, else it dies.\n\n"
+    "Start: each cell is one bit from the hardware TRNG, so about half start alive.\n\n"
+    "A run ends where the grid starts to repeat (the box looks ahead to find it). Random "
+    "flips (a setting) flip cells picked by the TRNG; then a run never ends.";
 
 const char* const FLIP_NAMES[] = {"off", "1 per 100 gens", "1 per 10 gens", "1 per gen", "3 per gen", "10 per gen"};
 static_assert(sizeof FLIP_NAMES / sizeof FLIP_NAMES[0] == sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0], "");
@@ -123,9 +135,25 @@ class LifeMode : public Mode {
         if (e == Event::Click || e == Event::Action) { new_run(); return true; }
         return false;
       case Page::Run:
-        if (e == Event::TurnCW || e == Event::TurnCCW) { overlay_until_ = millis() + OVERLAY_MS; return true; }
-        if (e == Event::Click && overlay_on()) { page_ = Page::Settings; sel_ = 0; editing_ = false; msg_[0] = 0; return true; }
+        if (e == Event::TurnCW || e == Event::TurnCCW) {
+          info_focus_ = overlay_on() ? !info_focus_ : false;
+          overlay_until_ = millis() + OVERLAY_MS;
+          return true;
+        }
+        if (e == Event::Click && overlay_on()) {
+          if (info_focus_) { page_ = Page::Info; info_page_ = 0; return true; }
+          page_ = Page::Settings; sel_ = 0; editing_ = false; msg_[0] = 0; return true;
+        }
         return false;  // click and Action: new run; Back: Home
+      case Page::Info:
+        if (e == Event::TurnCW || e == Event::TurnCCW) {
+          int p = info_page_ + (e == Event::TurnCW ? 1 : -1);
+          if (p >= 0 && p < info_pages_) info_page_ = p;
+        } else if (e == Event::Click || e == Event::Back) {
+          page_ = Page::Run;
+          overlay_until_ = 0;
+        }
+        return true;  // Action does nothing here
       case Page::Settings: return settings_event(e);
     }
     return false;
@@ -143,6 +171,7 @@ class LifeMode : public Mode {
         if (now - card_since_ >= CARD_MS) { new_run(); return true; }
         return false;
       case Page::Settings:
+      case Page::Info:
         background();
         return false;
       case Page::Run:
@@ -170,6 +199,7 @@ class LifeMode : public Mode {
       case Page::Seeding: render_seeding(c); return;
       case Page::Card: render_card(c); return;
       case Page::Settings: render_settings(c); return;
+      case Page::Info: info_pages_ = draw::text_page(c, "Game of Life", INFO_TEXT, info_page_); return;
       case Page::Run: break;
     }
     const int px = geom_.px;
@@ -195,7 +225,8 @@ class LifeMode : public Mode {
     }
     if (ov) {
       c.fillRect(c.width() - 58, c.height() - 58, 58, 58, draw::WHITE);
-      draw::gear(c, true);
+      draw::gear(c, !info_focus_);
+      draw::info_icon(c, info_focus_, true);
     }
   }
 
@@ -211,7 +242,7 @@ class LifeMode : public Mode {
   void request_slot(uint8_t s) { pending_slot_ = s & 0x0F; }
 
  private:
-  enum class Page : uint8_t { Seeding, Run, Card, Settings };
+  enum class Page : uint8_t { Seeding, Run, Card, Settings, Info };
 
   bool overlay_on() const { return overlay_until_ && (int32_t)(millis() - overlay_until_) < 0; }
 
@@ -501,7 +532,8 @@ class LifeMode : public Mode {
   LoopFinder finder_;
   uint32_t gen_ = 0, pop_ = 0, peak_ = 0, peak_gen_ = 0, id_ = 0;
   uint32_t overlay_until_ = 0, last_input_ = 0, card_since_ = 0;
-  bool ended_ = false, full_next_ = false, editing_ = false;
+  bool ended_ = false, full_next_ = false, editing_ = false, info_focus_ = false;
+  uint8_t info_page_ = 0, info_pages_ = 1;
   uint32_t flips_ = 0;
   uint16_t flip_acc_ = 0;
   LoopFinder::State last_state_ = LoopFinder::State::Idle;

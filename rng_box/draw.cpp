@@ -1,14 +1,17 @@
 #include "draw.h"
 #include <math.h>
 #include <string.h>
+#include <stdio.h>
 #include <Fonts/FreeSansBold12pt7b.h>
 #include <Fonts/FreeSansBold18pt7b.h>
 #include <Fonts/FreeSansBold24pt7b.h>
+#include <Fonts/FreeSansBold9pt7b.h>
 
 namespace draw {
 const GFXfont* const FONT_SMALL = &FreeSansBold12pt7b;
 const GFXfont* const FONT_MED = &FreeSansBold18pt7b;
 const GFXfont* const FONT_BIG = &FreeSansBold24pt7b;
+const GFXfont* const FONT_TINY = &FreeSansBold9pt7b;
 
 void clear(GFXcanvas1& c) { c.fillScreen(WHITE); }
 
@@ -123,6 +126,92 @@ void gear(GFXcanvas1& c, bool selected) {
     c.drawRect(cx - 26, cy - 26, 52, 52, BLACK);
     c.drawRect(cx - 25, cy - 25, 50, 50, BLACK);
   }
+}
+
+void info_icon(GFXcanvas1& c, bool selected, bool above_gear) {
+  const int16_t cx = c.width() - 30, cy = c.height() - (above_gear ? 88 : 30);
+  c.fillRect(cx - 29, cy - 29, 58, above_gear ? 60 : 58, WHITE);  // above the gear: no gap to its square
+  c.fillCircle(cx, cy, 20, BLACK);  // ring, 3 px like the gear's stroke
+  c.fillCircle(cx, cy, 17, WHITE);
+  c.fillCircle(cx, cy - 9, 3, BLACK);  // the dot of the i
+  c.fillRect(cx - 2, cy - 3, 5, 14, BLACK);
+  if (selected) {
+    c.drawRect(cx - 26, cy - 26, 52, 52, BLACK);
+    c.drawRect(cx - 25, cy - 25, 50, 50, BLACK);
+  }
+}
+
+uint8_t text_page(GFXcanvas1& c, const char* title_s, const char* text, uint8_t page) {
+  // Baselines: first line at TOP, LINE apart. One page uses down to LAST_ONE; with several,
+  // they stop at LAST_MANY to leave room for the page footer.
+  constexpr int16_t X = 12, TOP = 66, LINE = 20, LAST_ONE = 290, LAST_MANY = 268;
+  constexpr int MAX_LINES = 64, MAX_PAGES = 8;
+  const int16_t maxw = c.width() - 2 * X;
+  title(c, title_s);
+  c.setFont(FONT_TINY);
+  c.setTextSize(1);
+  c.setTextWrap(false);
+  // 1. Word-wrap into lines (offset and length into text).
+  uint16_t off[MAX_LINES];
+  uint8_t len[MAX_LINES];
+  int n = 0;
+  char buf[100];
+  for (const char* p = text; *p && n < MAX_LINES;) {
+    int l = 0;
+    const char* next = p;
+    for (const char* s = p;;) {  // greedy: add words while the line still fits
+      const char* w = s;
+      while (*w && *w != ' ' && *w != '\n') w++;
+      int cand = (int)(w - p);
+      if (cand >= (int)sizeof buf) cand = sizeof buf - 1;
+      memcpy(buf, p, cand);
+      buf[cand] = 0;
+      int16_t bx, by;
+      uint16_t bw, bh;
+      c.getTextBounds(buf, 0, 0, &bx, &by, &bw, &bh);
+      if (l && bx + (int)bw > maxw) { next = p + l + 1; break; }  // drop the space at the break
+      l = cand;
+      if (*w == ' ') { s = w + 1; continue; }
+      next = *w == '\n' ? w + 1 : w;
+      break;
+    }
+    off[n] = (uint16_t)(p - text);
+    len[n++] = (uint8_t)l;
+    p = next;
+  }
+  // 2. Pages. Several pages: break at a blank line (a paragraph end) in the bottom half of
+  // a full page if there is one, and never start a page with a blank line.
+  int start[MAX_PAGES + 1], pages = 0;
+  const int one = (LAST_ONE - TOP) / LINE + 1, per = (LAST_MANY - TOP) / LINE + 1;
+  if (n <= one) {
+    start[pages++] = 0;
+    start[pages] = n;
+  } else {
+    for (int i = 0; i < n && pages < MAX_PAGES;) {
+      while (i < n && !len[i]) i++;
+      if (i >= n) break;
+      int end = i + per < n ? i + per : n;
+      if (end < n)
+        for (int k = end; k > i + per / 2; k--)
+          if (!len[k]) { end = k; break; }
+      start[pages++] = i;
+      i = end;
+      start[pages] = end;
+    }
+  }
+  if (page >= pages) page = pages - 1;
+  for (int i = start[page]; i < start[page + 1]; i++) {
+    memcpy(buf, text + off[i], len[i]);
+    buf[len[i]] = 0;
+    c.setCursor(X, TOP + (i - start[page]) * LINE);
+    c.print(buf);
+  }
+  if (pages > 1) {
+    snprintf(buf, sizeof buf, page + 1 < pages ? "page %u of %d, turn for more" : "page %u of %d", page + 1, pages);
+    c.setCursor(X, c.height() - 6);
+    c.print(buf);
+  }
+  return (uint8_t)pages;
 }
 
 void button(GFXcanvas1& c, const char* label, int16_t x, int16_t y, int16_t w, int16_t h, bool selected) {

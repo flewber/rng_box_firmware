@@ -1,16 +1,17 @@
 // Life-like animation demos (T028). All randomness is read from the TRNG (D018, D019).
-//  0-3  Life rule variants on the Life engine: HighLife, Day and Night, Seeds, Maze.
-//  4    Crystal growth (diffusion-limited aggregation): random walkers stick to a seed.
+//  0-2  Life rule variants on the Life engine: Day and Night, Seeds, Maze.
+//  3    Crystal growth (diffusion-limited aggregation): random walkers stick to a seed.
 //       Throughput is bound by the TRNG (2 bits a walker step, about 8.5 kbit/s): about
 //       1,000 steps (0.25 s of TRNG) per update. A walker far from the crystal jumps
 //       most of the way in one step, so big crystals do not slow down. It grows until
 //       it nearly reaches the left and right edges (about 2 to 3 min).
-//  5    Maze: carved by a random depth-first search, then solved by a breadth-first flood
+//  4    Maze: carved by a random depth-first search, then solved by a breadth-first flood
 //       (drawn grey) from top left to bottom right; then only the path stays grey.
-//  6    Forest fire: trees grow at random places, lightning strikes now and then, fire
+//  5    Forest fire: trees grow at random places, lightning strikes now and then, fire
 //       spreads to the four neighbours.
 // The finite ones (crystal, maze) hold the finished picture for HOLD_MS and start again.
-// (Langton's ants removed in T031, Alec 2026-12-17.)
+// (Langton's ants removed in T031 and HighLife in T032, Alec 2026-12-17.)
+// Each one has an info page (info(), T032): its rule, and where its randomness goes.
 #include "anim.h"
 #include <Arduino.h>
 #include <math.h>
@@ -42,10 +43,9 @@ bool hold_over() { return done_at && millis() - done_at >= HOLD_MS; }
 
 constexpr uint16_t B(int n) { return (uint16_t)(1u << n); }
 
-// ---------- 0-3: Life rule variants ----------
+// ---------- 0-2: Life rule variants ----------
 struct Rule { const char* title; const char* cap; uint16_t born, survive; uint8_t px, blob; };
-const Rule RULES[4] = {
-    {"HighLife", "HighLife B36/S23: Life plus a replicator", B(3) | B(6), B(2) | B(3), 4, 0},
+const Rule RULES[3] = {
     {"Day and Night", "Day and Night B3678/S34678", B(3) | B(6) | B(7) | B(8), B(3) | B(4) | B(6) | B(7) | B(8), 4, 0},
     {"Seeds", "Seeds B2/S: every cell lives one gen", B(2), 0, 2, 8},
     {"Maze rule", "Maze B3/S12345 from a random blob", B(3), B(1) | B(2) | B(3) | B(4) | B(5), 2, 24},
@@ -76,7 +76,7 @@ void rule_render(GFXcanvas1& c) {
       if (life::cell(*cur, x, y)) c.fillRect(geom.ox + x * px, geom.oy + y * px, px, px, BLACK);
 }
 
-// ---------- 4: crystal growth (DLA), 4 px cells, 100 x 75 ----------
+// ---------- 3: crystal growth (DLA), 4 px cells, 100 x 75 ----------
 // Walkers start at a random point on a circle just outside the crystal and wander until
 // they touch it; the screen edge is a wall (a walker stops at it), so none is lost. A walker
 // well outside the circle that holds the crystal jumps (distance to the circle - 2) cells
@@ -156,7 +156,7 @@ void dla_render(GFXcanvas1& c) {
       if (st[y * CW + x]) c.fillRect(x * 4, y * 4, 4, 4, BLACK);
 }
 
-// ---------- 5: maze, 4 px units, 99 x 75 units = 49 x 37 maze cells ----------
+// ---------- 4: maze, 4 px units, 99 x 75 units = 49 x 37 maze cells ----------
 // st: 1 wall, 0 open, 2 reached by the flood, 3 on the solution path. Flood and path are
 // both drawn grey: when the goal is reached the flood clears and only the path stays grey
 // (T031: a 1 px flood dot was too small to see, and a 2 px black path looked like a wall).
@@ -244,7 +244,7 @@ void maze_render(GFXcanvas1& c) {
     }
 }
 
-// ---------- 6: forest fire, 4 px cells, 100 x 75 ----------
+// ---------- 5: forest fire, 4 px cells, 100 x 75 ----------
 // st: 0 empty, 1 tree, 2 burning.
 constexpr int FW = 100, FH = 75, GROW_PER_FRAME = 90, LIGHTNING_ONE_IN = 12;
 
@@ -294,40 +294,89 @@ void fire_render(GFXcanvas1& c) {
     }
 }
 
-const char* const TITLES[COUNT] = {RULES[0].title, RULES[1].title, RULES[2].title, RULES[3].title,
+const char* const TITLES[COUNT] = {RULES[0].title, RULES[1].title, RULES[2].title,
                                    "Crystal growth", "Maze: make and solve", "Forest fire"};
-const char* const CAPS[COUNT - 4] = {"Crystal growth: random walkers stick",
+const char* const CAPS[COUNT - 3] = {"Crystal growth: random walkers stick",
                                      "Maze: random carve, then flood fill solve", "Forest fire: grow, lightning, burn"};
+const char* const INFO[COUNT] = {
+    // Day and Night
+    "Rule B3678/S34678 (4 px cells, the edges loop round). Each generation, every cell "
+    "counts its 8 neighbours, and all cells change at once:\n"
+    "- a dead (white) cell is born with 3, 6, 7 or 8;\n"
+    "- a live (black) cell survives with 3, 4, 6, 7 or 8.\n\n"
+    "Black and white follow the same rule: swap every cell and it behaves the same, so black "
+    "blobs and white holes both grow and wander.\n\n"
+    "Start: each cell is one bit from the hardware TRNG.",
+    // Seeds
+    "Rule B2/S (2 px cells, the edges loop round). Each generation, every cell counts its 8 "
+    "neighbours, and all cells change at once:\n"
+    "- a dead cell is born with exactly 2;\n"
+    "- every live cell dies: none survives.\n\n"
+    "Even so it explodes: sparks keep breeding and spread over the whole screen.\n\n"
+    "Start: an 8 x 8 patch in the middle, one hardware TRNG bit per cell.",
+    // Maze rule
+    "Rule B3/S12345 (2 px cells, the edges loop round). Each generation, every cell counts "
+    "its 8 neighbours, and all cells change at once:\n"
+    "- a dead cell is born with exactly 3;\n"
+    "- a live cell survives with 1 to 5.\n\n"
+    "It grows outwards as thin walls with corridors between them, like a maze, then "
+    "settles.\n\n"
+    "Start: a 24 x 24 patch in the middle, one hardware TRNG bit per cell.",
+    // Crystal growth
+    "Diffusion-limited aggregation (4 px cells). One cell starts in the middle. A walker "
+    "appears on a circle just outside the crystal and steps up, down, left or right at "
+    "random (2 TRNG bits a step). When it touches the crystal, it sticks, and a new walker "
+    "starts.\n\n"
+    "Branch tips catch walkers before they reach the gaps, so it grows branching arms, like "
+    "frost. (Far out, a walker takes one long step to save time.)\n\n"
+    "Ends near the left and right edges; held 6 s, then a new one.",
+    // Maze: make and solve
+    "Make: a random depth-first search on a 49 x 37 grid. From a random cell, knock down "
+    "the wall to a random unvisited neighbour (picked by the TRNG) and move there; when "
+    "stuck, back up. Then there is exactly one path between any two cells.\n\n"
+    "Solve: a flood (grey) spreads from the top left, nearest cells first (breadth-first), "
+    "until it reaches the bottom right. Then only the path stays grey.\n\n"
+    "Held 6 s, then a new maze.",
+    // Forest fire
+    "4 px cells: squares are trees, X is fire. Each update:\n"
+    "- fire spreads to the neighbouring trees (up, down, left, right), twice;\n"
+    "- a burning cell burns out and leaves empty ground;\n"
+    "- 90 random places grow a tree if empty;\n"
+    "- 1 update in 12, lightning hits a random tree.\n\n"
+    "Start: each cell is a tree with chance 3 in 4. Every place and chance comes from the "
+    "hardware TRNG. It never ends.",
+};
 }  // namespace
 
 const char* title(uint8_t i) { return i < COUNT ? TITLES[i] : ""; }
-const char* caption(uint8_t i) { return i < 4 ? RULES[i].cap : i < COUNT ? CAPS[i - 4] : ""; }
+const char* caption(uint8_t i) { return i < 3 ? RULES[i].cap : i < COUNT ? CAPS[i - 3] : ""; }
+const char* info(uint8_t i) { return i < COUNT ? INFO[i] : ""; }
 
 void start(uint8_t i) {
   switch (i) {
-    case 0: case 1: case 2: case 3: rule_start(RULES[i]); break;
-    case 4: dla_start(); break;
-    case 5: maze_start(); break;
-    case 6: fire_start(); break;
+    case 0: case 1: case 2: rule_start(RULES[i]); break;
+    case 3: dla_start(); break;
+    case 4: maze_start(); break;
+    case 5: fire_start(); break;
   }
 }
 
 bool frame(uint8_t i) {
   switch (i) {
-    case 0: case 1: case 2: case 3: return rule_frame();
-    case 4: return dla_frame();
-    case 5: return maze_frame();
-    case 6: return fire_frame();
+    case 0: case 1: case 2: return rule_frame();
+    case 3: return dla_frame();
+    case 4: return maze_frame();
+    case 5: return fire_frame();
   }
   return false;
 }
 
 void render(uint8_t i, GFXcanvas1& c) {
   switch (i) {
-    case 0: case 1: case 2: case 3: rule_render(c); break;
-    case 4: dla_render(c); break;
-    case 5: maze_render(c); break;
-    case 6: fire_render(c); break;
+    case 0: case 1: case 2: rule_render(c); break;
+    case 3: dla_render(c); break;
+    case 4: maze_render(c); break;
+    case 5: fire_render(c); break;
   }
 }
 }  // namespace anim
