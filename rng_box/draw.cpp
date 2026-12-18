@@ -6,6 +6,7 @@
 #include <Fonts/FreeSansBold18pt7b.h>
 #include <Fonts/FreeSansBold24pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
+#include "emblem.h"
 
 namespace draw {
 const GFXfont* const FONT_SMALL = &FreeSansBold12pt7b;
@@ -45,6 +46,49 @@ void title(GFXcanvas1& c, const char* s, int16_t right) {
   c.drawFastHLine(0, 44, c.width(), BLACK);
 }
 
+void emblem(GFXcanvas1& c, int16_t x, int16_t y, uint8_t scale) {
+  if (scale <= 1) { c.drawBitmap(x, y, EMBLEM, EMBLEM_W, EMBLEM_H, BLACK); return; }
+  // Shrunk: a pixel is black if any source pixel in its scale x scale block is.
+  const int rb = (EMBLEM_W + 7) / 8;
+  for (int py = 0; py < EMBLEM_H / scale; py++)
+    for (int px = 0; px < EMBLEM_W / scale; px++) {
+      bool on = false;
+      for (int dy = 0; dy < scale && !on; dy++)
+        for (int dx = 0; dx < scale && !on; dx++) {
+          int sx = px * scale + dx, sy = py * scale + dy;
+          on = pgm_read_byte(&EMBLEM[sy * rb + sx / 8]) & (0x80 >> (sx & 7));
+        }
+      if (on) c.drawPixel(x + px, y + py, BLACK);
+    }
+}
+
+const char* const LOCKED = "LOCKED";
+
+void lock_icon(GFXcanvas1& c, int16_t x, int16_t baseline) {
+  const int16_t top = baseline - 18;
+  c.fillRoundRect(x + 2, top, 10, 12, 5, BLACK);  // shackle: a ring 2 px thick
+  c.fillRoundRect(x + 4, top + 2, 6, 10, 3, WHITE);
+  c.fillRect(x, top + 8, 14, 10, BLACK);           // body
+  c.fillRect(x + 6, top + 11, 2, 4, WHITE);        // keyhole
+}
+
+// "<lock> LOCKED <lock>" with the text's left edge at x.
+static void locked_text(GFXcanvas1& c, int16_t x, int16_t baseline) {
+  int16_t bx, by;
+  uint16_t bw, bh;
+  c.setFont(FONT_SMALL);
+  c.setTextSize(1);
+  c.getTextBounds(LOCKED, 0, 0, &bx, &by, &bw, &bh);
+  lock_icon(c, x, baseline);
+  text_at(c, LOCKED, x + 22, baseline, FONT_SMALL);
+  lock_icon(c, x + 22 + bx + (int16_t)bw + 8, baseline);
+}
+
+static void item_text(GFXcanvas1& c, const char* s, int16_t x, int16_t baseline) {
+  if (s == LOCKED) locked_text(c, x, baseline);
+  else text_at(c, s, x, baseline, FONT_SMALL);
+}
+
 void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top, int16_t box_w) {
   if (box_w < 0) box_w = c.width() - 28 - 60;
   const int16_t row = 34;
@@ -54,7 +98,7 @@ void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t t
   if (n > fit && sel >= fit) first = (uint8_t)(sel - fit + 1);
   for (uint8_t i = first; i < n && i < first + fit; i++) {
     int16_t y = top + (i - first) * row;
-    text_at(c, items[i], 24, y + 24, FONT_SMALL);
+    item_text(c, items[i], 24, y + 24);
     if (i == sel) {
       c.drawRect(14, y, box_w, row - 4, BLACK);
       c.drawRect(15, y + 1, box_w - 2, row - 6, BLACK);
@@ -78,7 +122,7 @@ void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int 
   for (uint8_t i = first; i < first + rows; i++) {
     int16_t ry = y + 8 + (i - first) * row;
     if ((int)i == mark) c.fillCircle(x + 18, ry + 16, 5, BLACK);
-    text_at(c, items[i], x + 32, ry + 24, FONT_SMALL);
+    item_text(c, items[i], x + 32, ry + 24);
     if (i == sel) {
       c.drawRect(x + 8, ry, box_w, row - 4, BLACK);
       c.drawRect(x + 9, ry + 1, box_w - 2, row - 6, BLACK);
@@ -141,14 +185,15 @@ void info_icon(GFXcanvas1& c, bool selected, bool above_gear) {
   }
 }
 
-uint8_t text_page(GFXcanvas1& c, const char* title_s, const char* text, uint8_t page) {
+uint8_t text_page(GFXcanvas1& c, const char* title_s, const char* text, uint8_t page, bool big) {
   // Baselines: first line at TOP, LINE apart. One page uses down to LAST_ONE; with several,
   // they stop at LAST_MANY to leave room for the page footer.
-  constexpr int16_t X = 12, TOP = 66, LINE = 20, LAST_ONE = 290, LAST_MANY = 268;
+  const int16_t X = 12, TOP = big ? 74 : 66, LINE = big ? 27 : 20, LAST_ONE = 290, LAST_MANY = 268;
   constexpr int MAX_LINES = 64, MAX_PAGES = 8;
   const int16_t maxw = c.width() - 2 * X;
   title(c, title_s);
-  c.setFont(FONT_TINY);
+  const GFXfont* font = big ? FONT_SMALL : FONT_TINY;
+  c.setFont(font);
   c.setTextSize(1);
   c.setTextWrap(false);
   // 1. Word-wrap into lines (offset and length into text).
@@ -200,6 +245,7 @@ uint8_t text_page(GFXcanvas1& c, const char* title_s, const char* text, uint8_t 
     }
   }
   if (page >= pages) page = pages - 1;
+  c.setFont(font);  // title() switched it
   for (int i = start[page]; i < start[page + 1]; i++) {
     memcpy(buf, text + off[i], len[i]);
     buf[len[i]] = 0;
@@ -207,6 +253,7 @@ uint8_t text_page(GFXcanvas1& c, const char* title_s, const char* text, uint8_t 
     c.print(buf);
   }
   if (pages > 1) {
+    c.setFont(FONT_TINY);
     snprintf(buf, sizeof buf, page + 1 < pages ? "page %u of %d, turn for more" : "page %u of %d", page + 1, pages);
     c.setCursor(X, c.height() - 6);
     c.print(buf);

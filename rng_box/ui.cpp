@@ -7,6 +7,7 @@
 #include "power.h"
 #include "rtc.h"
 #include "settings.h"
+#include "unlock.h"
 
 namespace {
 enum class Screen : uint8_t { Home, RngMenu, ModePage, Settings, SimMenu };
@@ -34,10 +35,42 @@ uint32_t make_tag(PanelKind k, const TagBattery& t, uint16_t data) {
   return TAG_MAGIC << 25 | (uint32_t)k << 23 | (uint32_t)t.low << 22 | (uint32_t)t.usb << 21 | f << 16 | data;
 }
 
+using unlock::Feature;
 const char* const HOME_ITEMS[] = {"Random Number Generators", "Clock", "Simulations"};
-constexpr uint8_t SIM_COUNT = 1 + anim::COUNT;  // Game of Life, then the animations
 constexpr uint8_t HOME_GEAR = 3;  // cursor index of the gear
-enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_FLIP_ANIM, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_STORAGE, SET_ABOUT, SET_COUNT };
+
+// Simulations menu, alphabetical (D035). anim: index into anim.h, or LIFE for Game of Life.
+constexpr int8_t LIFE = -1;
+struct SimEntry { int8_t anim; Feature need; };
+const SimEntry SIMS[] = {
+    {3, Feature::CrystalGrowth}, {0, Feature::DayNight}, {5, Feature::ForestFire}, {LIFE, Feature::Life},
+    {4, Feature::MazeSolve},     {2, Feature::MazeRule}, {1, Feature::Seeds},
+};
+constexpr uint8_t SIM_COUNT = sizeof SIMS / sizeof SIMS[0];
+static_assert(SIM_COUNT == 1 + anim::COUNT, "every animation in the Simulations menu");
+
+// RNG menu entries that need an unlock (Coin flip and Roll dice never do, D035).
+bool rng_locked(uint8_t i) {
+  return (i == (uint8_t)ModeId::Card && !unlock::has(Feature::Card)) ||
+         (i == (uint8_t)ModeId::OneInN && !unlock::has(Feature::OneInN));
+}
+
+// Settings rows. Only what matters is listed (D035): "Enter unlock code" while anything is
+// locked; Developer mode is a LOCKED row until the last code; the bench rows and "Convert
+// to locked demo mode" only with developer mode on (D031).
+enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_FLIP_ANIM, SET_UNLOCK, SET_STORAGE,
+                              SET_ABOUT, SET_DEVELOPER, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_RELOCK, SET_COUNT };
+uint8_t settings_rows(uint8_t* rows) {
+  uint8_t n = 0;
+  for (uint8_t i = SET_ACTION; i <= SET_FLIP_ANIM; i++) rows[n++] = i;
+  if (!unlock::full()) rows[n++] = SET_UNLOCK;
+  rows[n++] = SET_STORAGE;
+  rows[n++] = SET_ABOUT;
+  rows[n++] = SET_DEVELOPER;
+  if (settings().developer)
+    for (uint8_t i = SET_DIAL; i <= SET_RELOCK; i++) rows[n++] = i;
+  return n;
+}
 
 Screen screen = Screen::Home;
 Phase phase = Phase::Awake;
@@ -51,6 +84,9 @@ uint32_t last_input_ms = 0, last_alarm_poll_ms = 0;
 uint32_t panel_tag = 0;
 bool rtc_ok = false;
 bool standby_armed = false;  // software standby wakes only after all buttons were released
+Screen unlock_return = Screen::Home;  // where the unlock code (or About) page goes back to
+bool relock_open = false;    // Settings > Convert to locked demo mode: the confirm pop-up
+uint8_t relock_sel = 0;
 
 // ---------- standby screens ----------
 
@@ -186,10 +222,27 @@ void open_mode(ModeId m) {
   dirty = true;
 }
 
+// A LOCKED row was clicked, or Settings > Enter unlock code: the code page (D035).
+void open_unlock(Screen back_to) {
+  unlock_return = back_to;
+  open_mode(ModeId::Unlock);
+}
+
+bool action_locked(DefaultAction a) {
+  switch (a) {
+    case DefaultAction::Card: return !unlock::has(Feature::Card);
+    case DefaultAction::OneInN: return !unlock::has(Feature::OneInN);
+    case DefaultAction::LifeNewSeed:
+    case DefaultAction::LifeLoadSlot: return !unlock::has(Feature::Life);
+    default: return false;
+  }
+}
+
 // Default action (D026): from standby, Home, the menus, and every page when the Action
-// button is set to "always default".
+// button is set to "always default". A locked target (only after a bench relock) flips a coin.
 void run_action() {
   const Settings& s = settings();
+  if (action_locked(s.default_action)) { open_mode(ModeId::Coin); return; }
   if (s.default_action == DefaultAction::LifeLoadSlot) life_request_slot(s.action_slot);
   open_mode(mode_for_action(s.default_action));
 }
@@ -212,7 +265,7 @@ const DefaultAction PICK_FIXED_ACTIONS[] = {DefaultAction::Coin, DefaultAction::
                                             DefaultAction::OneInN, DefaultAction::LifeNewSeed};
 constexpr uint8_t PICK_FIXED = sizeof PICK_FIXED_ACTIONS / sizeof PICK_FIXED_ACTIONS[0];  // 5
 constexpr uint8_t PICK_COUNT = PICK_FIXED + 16;                                           // 21
-uint8_t pick_index(const Settings& s) {
+uint8_t pick_choice(const Settings& s) {  // the choice (0..PICK_COUNT-1) the settings hold
   if (s.default_action == DefaultAction::LifeLoadSlot) return PICK_FIXED + (s.action_slot & 0x0F);
   for (uint8_t i = 0; i < PICK_FIXED; i++) if (PICK_FIXED_ACTIONS[i] == s.default_action) return i;
   return 0;
@@ -223,25 +276,53 @@ void pick_apply(Settings& s, uint8_t i) {
   else { s.default_action = DefaultAction::LifeLoadSlot; s.action_slot = i - PICK_FIXED; }
 }
 
+bool pick_locked(uint8_t i) {
+  Settings tmp{};
+  pick_apply(tmp, i);
+  return action_locked(tmp.default_action);
+}
+
+// The rows the picker shows (D035): locked choices are LOCKED rows; with Life locked, its
+// 17 choices collapse into one LOCKED row.
+uint8_t pick_rows(uint8_t* rows) {
+  uint8_t n = 0;
+  const bool life = unlock::has(Feature::Life);
+  for (uint8_t i = 0; i < PICK_COUNT; i++)
+    if (i <= PICK_FIXED - 1 || life) rows[n++] = i;
+  return n;
+}
+
+uint8_t pick_index(const Settings& s) {  // picker row of the current choice
+  uint8_t rows[PICK_COUNT], n = pick_rows(rows), want = pick_choice(s);
+  for (uint8_t r = 0; r < n; r++) if (rows[r] == want) return r;
+  return 0;
+}
+
 void render_picker(GFXcanvas1& c) {
   static char names[PICK_COUNT][24];
   const char* items[PICK_COUNT];
-  for (uint8_t i = 0; i < PICK_COUNT; i++) {
+  uint8_t rows[PICK_COUNT], n = pick_rows(rows);
+  for (uint8_t r = 0; r < n; r++) {
     Settings tmp{};
-    pick_apply(tmp, i);
-    snprintf(names[i], sizeof names[i], "%s", action_name(tmp.default_action, tmp.action_slot));
-    items[i] = names[i];
+    pick_apply(tmp, rows[r]);
+    snprintf(names[r], sizeof names[r], "%s", action_name(tmp.default_action, tmp.action_slot));
+    items[r] = pick_locked(rows[r]) ? draw::LOCKED : names[r];
   }
-  draw::popup(c, items, PICK_COUNT, picker_sel, pick_index(settings()));
+  draw::popup(c, items, n, picker_sel, pick_index(settings()));
 }
 
 // True if the picker took the event. Turn: move; click: choose and close; Back: close
 // unchanged. The Action button does nothing here (no surprise action mid-choice).
 bool picker_event(Event e) {
   if (!picker_open) return false;
-  if (e == Event::TurnCW && picker_sel + 1 < PICK_COUNT) picker_sel++;
+  uint8_t rows[PICK_COUNT], n = pick_rows(rows);
+  if (e == Event::TurnCW && picker_sel + 1 < n) picker_sel++;
   else if (e == Event::TurnCCW && picker_sel > 0) picker_sel--;
-  else if (e == Event::Click) { pick_apply(settings(), picker_sel); picker_open = false; }
+  else if (e == Event::Click) {
+    picker_open = false;
+    if (pick_locked(rows[picker_sel])) { open_unlock(Screen::Settings); return true; }
+    pick_apply(settings(), rows[picker_sel]);
+  }
   else if (e == Event::Back) picker_open = false;
   else if (e != Event::Action) return false;  // Hold, ActionHold: handled as usual
   dirty = true;
@@ -256,7 +337,30 @@ void step(uint8_t& sel, uint8_t count, Event e) {
 // Settings pages that must not be interrupted by the Action button (D026): a stray press
 // or hold must not end a latch or battery test.
 bool on_service_page() {
-  return screen == Screen::ModePage && (cur_mode == ModeId::Battery || cur_mode == ModeId::Latch);
+  return screen == Screen::ModePage &&
+         (cur_mode == ModeId::Battery || cur_mode == ModeId::Latch || cur_mode == ModeId::Unlock ||
+          cur_mode == ModeId::About);
+}
+
+// Settings > Convert to locked demo mode (developer, D035): a pop-up to confirm.
+const char* const RELOCK_ITEMS[] = {"Cancel", "Yes, lock the box"};
+bool relock_event(Event e) {
+  if (!relock_open) return false;
+  if (e == Event::TurnCW || e == Event::TurnCCW) relock_sel = relock_sel ? 0 : 1;
+  else if (e == Event::Click) {
+    relock_open = false;
+    if (relock_sel == 1) {
+      unlock::relock();
+      Serial.println("[ui] converted to locked demo mode");
+      home_sel = 0;
+      set_sel = 0;
+      go(Screen::Home);
+      return true;
+    }
+  } else if (e == Event::Back) relock_open = false;
+  else if (e != Event::Action) return false;
+  dirty = true;
+  return true;
 }
 
 void handle(Event e) {
@@ -285,48 +389,68 @@ void handle(Event e) {
       else if (e == Event::Click) {
         if (home_sel == 0) go(Screen::RngMenu);
         else if (home_sel == 1) open_mode(ModeId::Clock);
-        else if (home_sel == 2) go(Screen::SimMenu);
+        else if (home_sel == 2) unlock::has(Feature::Simulations) ? go(Screen::SimMenu) : open_unlock(Screen::Home);
         else { set_sel = 0; go(Screen::Settings); }
       } else if (e == Event::Back) enter_standby();  // D006: Back on Home = standby
       else if (e == Event::Action) run_action();
       break;
     case Screen::RngMenu:
       if (e == Event::TurnCW || e == Event::TurnCCW) { step(rng_sel, RNG_MODE_COUNT, e); dirty = true; }
-      else if (e == Event::Click) open_mode((ModeId)rng_sel);
+      else if (e == Event::Click) rng_locked(rng_sel) ? open_unlock(Screen::RngMenu) : open_mode((ModeId)rng_sel);
       else if (e == Event::Back) go(Screen::Home);
       else if (e == Event::Action) run_action();  // D026
       break;
     case Screen::SimMenu:
       if (e == Event::TurnCW || e == Event::TurnCCW) { step(sim_sel, SIM_COUNT, e); dirty = true; }
       else if (e == Event::Click) {
-        if (sim_sel == 0) open_mode(ModeId::Life);
-        else { sim_select(sim_sel - 1); open_mode(ModeId::Sim); }
+        const SimEntry& se = SIMS[sim_sel];
+        if (!unlock::has(se.need)) open_unlock(Screen::SimMenu);
+        else if (se.anim == LIFE) open_mode(ModeId::Life);
+        else { sim_select((uint8_t)se.anim); open_mode(ModeId::Sim); }
       } else if (e == Event::Back) go(Screen::Home);
       else if (e == Event::Action) run_action();  // D026
       break;
     case Screen::Settings: {
       Settings& s = settings();
-      if (picker_event(e)) break;
-      if (e == Event::TurnCW || e == Event::TurnCCW) { step(set_sel, SET_COUNT, e); dirty = true; }
+      if (picker_event(e) || relock_event(e)) break;
+      uint8_t rows[SET_COUNT], n = settings_rows(rows);
+      if (set_sel >= n) set_sel = n - 1;
+      const uint8_t item = rows[set_sel];
+      if (e == Event::TurnCW || e == Event::TurnCCW) { step(set_sel, n, e); dirty = true; }
       else if (e == Event::Click) {
-        if (set_sel == SET_ACTION) { picker_open = true; picker_sel = pick_index(s); }
-        else if (set_sel == SET_ACTION_MODE) s.action_always = !s.action_always;
-        else if (set_sel == SET_STANDBY)
+        if (item == SET_ACTION) { picker_open = true; picker_sel = pick_index(s); }
+        else if (item == SET_ACTION_MODE) s.action_always = !s.action_always;
+        else if (item == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
-        else if (set_sel == SET_FLIP_ANIM) s.flip_anim = !s.flip_anim;
-        else if (set_sel == SET_DIAL) s.dial_reversed = !s.dial_reversed;
-        else if (set_sel == SET_LATCH) { open_mode(ModeId::Latch); return; }      // T004/T022
-        else if (set_sel == SET_BATTERY) { open_mode(ModeId::Battery); return; }  // T026
-        else if (set_sel == SET_DEMOS) { open_mode(ModeId::Demo); return; }      // T025, T028
-        else if (set_sel == SET_STORAGE) { enter_storage(); return; }
-        dirty = true;  // About just redraws
+        else if (item == SET_FLIP_ANIM) s.flip_anim = !s.flip_anim;
+        else if (item == SET_UNLOCK) { open_unlock(Screen::Settings); return; }
+        else if (item == SET_DEVELOPER) {
+          if (!unlock::has(Feature::Developer)) { open_unlock(Screen::Settings); return; }
+          s.developer = !s.developer;
+          if (set_sel >= settings_rows(rows)) set_sel = 0;
+        }
+        else if (item == SET_DIAL) s.dial_reversed = !s.dial_reversed;
+        else if (item == SET_LATCH) { open_mode(ModeId::Latch); return; }      // T004/T022
+        else if (item == SET_BATTERY) { open_mode(ModeId::Battery); return; }  // T026
+        else if (item == SET_DEMOS) { open_mode(ModeId::Demo); return; }      // T025, T028
+        else if (item == SET_RELOCK) { relock_open = true; relock_sel = 0; }
+        else if (item == SET_STORAGE) { enter_storage(); return; }
+        else if (item == SET_ABOUT) { unlock_return = Screen::Settings; open_mode(ModeId::About); return; }
+        dirty = true;
       } else if (e == Event::Back) go(Screen::Home);  // saves on leave
       else if (e == Event::Action) run_action();  // D026
       break;
     }
     case Screen::ModePage: {
       Mode& md = mode(cur_mode);
-      if (md.on_event(e)) { dirty = true; break; }
+      if (md.on_event(e)) {
+        dirty = true;
+        if (md.finished()) {  // the unlock code page is done (D035)
+          if (cur_mode == ModeId::Unlock && unlock_mode_unlocked_all()) { home_sel = 0; go(Screen::Home); }  // now the full box
+          else go(unlock_return);
+        }
+        break;
+      }
       if (e == Event::Back)
         go(is_rng_mode(cur_mode) ? Screen::RngMenu : is_settings_mode(cur_mode) ? Screen::Settings
            : is_sim_mode(cur_mode) ? Screen::SimMenu : Screen::Home);
@@ -339,44 +463,53 @@ void handle(Event e) {
 void render(GFXcanvas1& c) {
   draw::clear(c);
   switch (screen) {
-    case Screen::Home:
+    case Screen::Home: {
       draw::title(c, "RNG box", draw::TITLE_ICON_W);
-      draw::menu(c, HOME_ITEMS, 3, home_sel < HOME_GEAR ? home_sel : -1, 70, c.width() - 28);  // the gear sits below these rows
+      const char* items[3] = {HOME_ITEMS[0], HOME_ITEMS[1], unlock::has(Feature::Simulations) ? HOME_ITEMS[2] : draw::LOCKED};
+      draw::menu(c, items, 3, home_sel < HOME_GEAR ? home_sel : -1, 70, c.width() - 28);  // the gear sits below these rows
       draw::gear(c, home_sel == HOME_GEAR);
       break;
+    }
     case Screen::RngMenu: {
       const char* items[RNG_MODE_COUNT];
-      for (uint8_t i = 0; i < RNG_MODE_COUNT; i++) items[i] = mode((ModeId)i).title();
+      for (uint8_t i = 0; i < RNG_MODE_COUNT; i++) items[i] = rng_locked(i) ? draw::LOCKED : mode((ModeId)i).title();
       draw::title(c, "Random Number Generators", draw::TITLE_ICON_W);
       draw::menu(c, items, RNG_MODE_COUNT, rng_sel, 52);
       break;
     }
     case Screen::SimMenu: {
       const char* items[SIM_COUNT];
-      items[0] = "Game of Life";
-      for (uint8_t i = 1; i < SIM_COUNT; i++) items[i] = anim::title(i - 1);
+      for (uint8_t i = 0; i < SIM_COUNT; i++)
+        items[i] = !unlock::has(SIMS[i].need) ? draw::LOCKED : SIMS[i].anim == LIFE ? "Game of Life" : anim::title(SIMS[i].anim);
       draw::title(c, "Simulations", draw::TITLE_ICON_W);
       draw::menu(c, items, SIM_COUNT, sim_sel, 52);
       break;
     }
     case Screen::Settings: {
       const Settings& s = settings();
-      static char lines[SET_COUNT][44];
+      static char lines[SET_COUNT][44] = {};
       snprintf(lines[SET_ACTION], 44, "Action: %s", action_name(s.default_action, s.action_slot));
       snprintf(lines[SET_ACTION_MODE], 44, "Action in modes: %s", s.action_always ? "default" : "own");
       snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
       snprintf(lines[SET_FLIP_ANIM], 44, "RNG flip animations: %s", s.flip_anim ? "on" : "off");
       snprintf(lines[SET_DIAL], 44, "Dial direction: %s", s.dial_reversed ? "reversed" : "normal");
+      snprintf(lines[SET_UNLOCK], 44, "Enter unlock code");
+      snprintf(lines[SET_DEVELOPER], 44, "Developer mode: %s", s.developer ? "on" : "off");
+      snprintf(lines[SET_RELOCK], 44, "Convert to locked demo mode");
       snprintf(lines[SET_LATCH], 44, "Latch test");
       snprintf(lines[SET_BATTERY], 44, "Battery test");
       snprintf(lines[SET_DEMOS], 44, "Demos");
       snprintf(lines[SET_STORAGE], 44, "Storage: white + off");
-      snprintf(lines[SET_ABOUT], 44, "About: v%s", cfg::FW_VERSION);
+      snprintf(lines[SET_ABOUT], 44, "About: v%s, mode %u", cfg::FW_VERSION, unlock::mode_number());
+      uint8_t rows[SET_COUNT], n = settings_rows(rows);
+      if (set_sel >= n) set_sel = n - 1;
       const char* items[SET_COUNT];
-      for (uint8_t i = 0; i < SET_COUNT; i++) items[i] = lines[i];
+      for (uint8_t i = 0; i < n; i++)
+        items[i] = rows[i] == SET_DEVELOPER && !unlock::has(Feature::Developer) ? draw::LOCKED : lines[rows[i]];
       draw::title(c, "Settings", draw::TITLE_ICON_W);
-      draw::menu(c, items, SET_COUNT, set_sel, 60);
+      draw::menu(c, items, n, set_sel, 60, c.width() - 28);  // no gear here: full-width highlight
       if (picker_open) render_picker(c);
+      if (relock_open) draw::popup(c, RELOCK_ITEMS, 2, relock_sel, -1);
       break;
     }
     case Screen::ModePage:
@@ -407,6 +540,19 @@ void standby_poll() {
   }
   delay(5);
 }
+
+// Startup splash (D017, D035): the emblem and "Created by Alec", for 3 s, on a cold boot
+// (power on: battery connected or back from empty, or the power button) once the box is
+// fully unlocked.
+void show_splash() {
+  GFXcanvas1& c = display_canvas();
+  draw::clear(c);
+  draw::emblem(c, (c.width() - 200) / 2, 20);
+  draw::text_centered(c, "Created by Alec", 270, draw::FONT_MED);
+  display_present(Refresh::Full);
+  delay(3000);
+  input_flush();
+}
 }  // namespace
 
 void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
@@ -436,6 +582,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
     minute_tick();
     return;  // still powered: standby phase continues in ui_loop
   }
+  if (w == WakeSource::PowerOn && unlock::full()) show_splash();
   wake(w);
 }
 
@@ -449,10 +596,22 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //   D           50,000 dice rolls (current number of dice) for statistics, tools/dice_stats.py
 //   P           print raw button levels on every change for 20 s (wiring check)
 //   Y / y       show "18:88" / "8:88" on the clock face until the next redraw (spacing check)
+//   U           bench preview of locked demo mode: unlock level 0, developer mode stays on
+// All of them work only with developer mode on (D031); otherwise input is read and dropped.
 static Event serial_debug() {
+  if (!settings().developer) {
+    while (Serial.available()) Serial.read();
+    return Event::None;
+  }
   while (Serial.available()) {
     char ch = Serial.read();
     switch (ch) {
+      case 'U':
+        settings().unlocked_mask = 0;
+        settings_save();
+        Serial.println("[ui] bench: unlock level 0, developer mode kept on");
+        go(Screen::Home);
+        break;
       case 'r': return Event::TurnCW;
       case 'l': return Event::TurnCCW;
       case 'k': return Event::Click;

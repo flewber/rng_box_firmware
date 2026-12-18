@@ -1,5 +1,6 @@
 #include "settings.h"
 #include <EEPROM.h>
+#include "unlock.h"
 
 namespace {
 constexpr uint32_t MAGIC = 0x52424F58;  // "RBOX"
@@ -58,6 +59,7 @@ void sanitize(Settings& s) {
   if (s.clock_layout_set > 1 || (s.clock_layout_set && (s.clock_h < 40 || s.clock_w < 20))) s.clock_layout_set = 0;
   if (s.default_action == DefaultAction::BinaryCoinRetired) s.default_action = DefaultAction::Coin;
   if (s.default_action == DefaultAction::TwoDiceRetired) s.default_action = DefaultAction::Dice;
+  if (s.developer > 1) s.developer = 0;
   if (s.life_flip_idx >= sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])
     s.life_flip_idx = d.life_flip_idx;
 }
@@ -85,7 +87,8 @@ void settings_defaults(Settings& s) {
   s.life_end_stats = 0;
   s.life_dead_edges = 0;               // borders loop, as before 0.6.0
   s.life_flip_idx = 0;                 // off
-  s.unlocked_mask = 0;                 // T018, Q15
+  s.unlocked_mask = 0;                 // locked demo mode (T018, D035)
+  s.developer = 0;                     // D031
 }
 
 void settings_load() {
@@ -108,6 +111,10 @@ void settings_load() {
     memset(&live, 0, sizeof live);
     memcpy(&live, p + head, b.size);
     if (b.version != SETTINGS_VERSION) Serial.printf("[settings] loaded version %u, %u bytes\n", b.version, b.size);
+    if (b.version < 3) {  // D035: older settings are Alec's bench box: fully unlocked, developer on
+      live.unlocked_mask = unlock::all_unlocked_mask();
+      live.developer = 1;
+    }
     sanitize(live);
   } else {
     settings_defaults(live);

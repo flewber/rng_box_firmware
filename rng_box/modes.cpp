@@ -7,6 +7,8 @@ Mode& mode(ModeId id) {
   if (id == ModeId::Demo) return demo_mode();
   if (id == ModeId::Latch) return latch_mode();
   if (id == ModeId::Sim) return sim_mode();
+  if (id == ModeId::Unlock) return unlock_mode();
+  if (id == ModeId::About) return about_mode();
   return rng_mode(id);
 }
 

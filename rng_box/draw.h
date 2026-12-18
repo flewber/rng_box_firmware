@@ -27,6 +27,12 @@ void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb);
 // sel outside 0..n-1 highlights nothing.
 // box_w: width of the highlight box (default leaves room for the gear on the right).
 void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top, int16_t box_w = -1);
+// Pass LOCKED (this exact pointer) as a menu or pop-up item to draw a locked row: a
+// padlock, "LOCKED", a padlock (D035).
+extern const char* const LOCKED;
+void lock_icon(GFXcanvas1& c, int16_t x, int16_t baseline);  // 14 x 18 px, bottom on the baseline
+// Alec's emblem (D017), drawn at `scale` (1 = 200 x 200 px, 2 = 100 x 100) from (x, y).
+void emblem(GFXcanvas1& c, int16_t x, int16_t y, uint8_t scale = 1);
 // Pop-up list drawn over the current screen (Settings > Action, Life settings): up to 7
 // rows, scroll bar when longer, cursor box on sel, a dot on the saved choice (mark; -1 none).
 void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int mark);
@@ -38,7 +44,8 @@ void info_icon(GFXcanvas1& c, bool selected, bool above_gear);
 // A page of word-wrapped running text under a title (info pages, T032). '\n' ends a
 // line ("\n\n" leaves a blank one). Draws page `page` (0-based) and returns how many
 // pages the text takes; with more than one, a footer shows "page 1 of 2".
-uint8_t text_page(GFXcanvas1& c, const char* title_s, const char* text, uint8_t page);
+// big: 12 pt text with wider lines (short pages, e.g. the unlock messages).
+uint8_t text_page(GFXcanvas1& c, const char* title_s, const char* text, uint8_t page, bool big = false);
 // A push button: label in a box; selected = thick border (same as the menu highlight).
 void button(GFXcanvas1& c, const char* label, int16_t x, int16_t y, int16_t w, int16_t h, bool selected);
 // Die face with pips, top-left at (x, y), size x size px, value 1..6.

@@ -9,7 +9,7 @@
 #include "input.h"
 #include "settings.h"
 
-enum class ModeId : uint8_t { Coin, Dice, Card, OneInN, Clock, Life, Battery, Demo, Latch, Sim, COUNT };
+enum class ModeId : uint8_t { Coin, Dice, Card, OneInN, Clock, Life, Battery, Demo, Latch, Sim, Unlock, About, COUNT };
 constexpr uint8_t RNG_MODE_COUNT = 4;  // ModeId 0..3 are the RNG menu entries, in order
 inline bool is_rng_mode(ModeId m) { return (uint8_t)m < RNG_MODE_COUNT; }
 
@@ -39,6 +39,8 @@ class Mode {
   virtual uint32_t idle_timeout_ms() const { return cfg::IDLE_STANDBY_MS; }
   // D015: leaving Life ends with a full refresh.
   virtual bool full_refresh_on_leave() const { return false; }
+  // True when the page is done and the UI should go back (unlock code page, D035).
+  virtual bool finished() const { return false; }
 };
 
 Mode& mode(ModeId id);
@@ -55,6 +57,9 @@ bool latch_test_boot(WakeSource w, bool rtc_ok);
 Mode& battery_mode();        // mode_battery.cpp (T026, from Settings)
 Mode& demo_mode();           // mode_demo.cpp (T025, from Settings)
 Mode& sim_mode();            // mode_sim.cpp (Home > Simulations, 0.9.0)
+Mode& unlock_mode();         // mode_unlock.cpp (unlock codes, T018, D035)
+Mode& about_mode();          // mode_unlock.cpp (Settings > About)
+bool unlock_mode_unlocked_all();  // the last code was just entered on that page
 void sim_select(uint8_t i);  // which animation (anim.h index) the next enter() plays
 inline bool is_sim_mode(ModeId m) { return m == ModeId::Life || m == ModeId::Sim; }
 inline bool is_settings_mode(ModeId m) { return m == ModeId::Battery || m == ModeId::Demo || m == ModeId::Latch; }

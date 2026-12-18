@@ -10,7 +10,8 @@
 class DigitEditor {
  public:
   enum class Result : uint8_t { Editing, Saved, Reset, Cancelled };
-  void begin(uint32_t value, uint8_t digits, bool with_reset);
+  // save_label: the button after the last digit ("Save"; "Unlock" for codes).
+  void begin(uint32_t value, uint8_t digits, bool with_reset, const char* save_label = "Save");
   Result on_event(Event e);
   uint32_t value() const;
   void render(GFXcanvas1& c, const char* title, const char* hint) const;
@@ -20,4 +21,5 @@ class DigitEditor {
   uint8_t d_[MAX_DIGITS] = {};
   uint8_t n_ = 0, cur_ = 0;  // cur_ < n_: a digit; n_: Save; n_ + 1: Reset
   bool reset_ = false;
+  const char* save_label_ = "Save";
 };

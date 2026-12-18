@@ -233,7 +233,9 @@ class TimeEditor {
   int cur_ = 0;
 };
 
-enum ClockItem : uint8_t { CI_DISPLAY, CI_ZONE, CI_DST, CI_24H, CI_BATTERY, CI_LAYOUT, CI_SET, CI_COUNT };
+// Digit layout is last: it is shown only in developer mode (D031), so the list is cut short.
+enum ClockItem : uint8_t { CI_DISPLAY, CI_ZONE, CI_DST, CI_24H, CI_BATTERY, CI_SET, CI_LAYOUT, CI_COUNT };
+uint8_t clock_items() { return settings().developer ? CI_COUNT : CI_LAYOUT; }
 
 // Clock settings > Digit layout: a live preview of the time face. Turn changes the
 // selected value by 1 px, click moves to the next one, Back saves and leaves.
@@ -433,7 +435,7 @@ class ClockMode : public Mode {
     }
     if (turn) {
       int v = sel_ + d;
-      if (v >= 0 && v < CI_COUNT) sel_ = v;
+      if (v >= 0 && v < clock_items()) sel_ = v;
     } else if (e == Event::Click) {
       switch (sel_) {
         case CI_DISPLAY: s.clock_display = (s.clock_display + 1) % 4; break;
@@ -474,7 +476,7 @@ class ClockMode : public Mode {
     const char* items[CI_COUNT];
     for (uint8_t i = 0; i < CI_COUNT; i++) items[i] = lines[i];
     draw::title(c, "Clock settings");
-    draw::menu(c, items, CI_COUNT, sel_, 60);
+    draw::menu(c, items, clock_items(), sel_, 60);
     if (editing_zone_) draw::text_centered(c, "turn to change, click when done", 270, draw::FONT_SMALL);
   }
 

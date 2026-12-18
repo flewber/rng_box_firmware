@@ -1,7 +1,8 @@
 #include "digit_editor.h"
 #include "draw.h"
 
-void DigitEditor::begin(uint32_t value, uint8_t digits, bool with_reset) {
+void DigitEditor::begin(uint32_t value, uint8_t digits, bool with_reset, const char* save_label) {
+  save_label_ = save_label;
   n_ = digits > MAX_DIGITS ? MAX_DIGITS : digits;
   for (int i = n_ - 1; i >= 0; i--) { d_[i] = value % 10; value /= 10; }
   cur_ = 0;
@@ -50,10 +51,10 @@ void DigitEditor::render(GFXcanvas1& c, const char* title, const char* hint) con
   }
   const int16_t by = 170, bwid = 110, bht = 40;
   if (reset_) {
-    draw::button(c, "Save", c.width() / 2 - bwid - 10, by, bwid, bht, cur_ == n_);
+    draw::button(c, save_label_, c.width() / 2 - bwid - 10, by, bwid, bht, cur_ == n_);
     draw::button(c, "Reset", c.width() / 2 + 10, by, bwid, bht, cur_ == n_ + 1);
   } else {
-    draw::button(c, "Save", (c.width() - bwid) / 2, by, bwid, bht, cur_ == n_);
+    draw::button(c, save_label_, (c.width() - bwid) / 2, by, bwid, bht, cur_ == n_);
   }
   if (hint) draw::text_centered(c, hint, 250, draw::FONT_SMALL);
   draw::text_centered(c, "turn: change   click: next", 285, draw::FONT_SMALL);

@@ -313,7 +313,7 @@ void fire_render(GFXcanvas1& c) {
 }
 
 const char* const TITLES[COUNT] = {RULES[0].title, RULES[1].title, RULES[2].title,
-                                   "Crystal growth", "Maze: make and solve", "Forest fire"};
+                                   "Crystal growth", "Generate maze and solve", "Forest fire"};
 const char* const CAPS[COUNT - 3] = {"Crystal growth: random walkers stick",
                                      "Maze: random carve, then flood fill solve", "Forest fire: grow, lightning, burn"};
 const char* const INFO[COUNT] = {

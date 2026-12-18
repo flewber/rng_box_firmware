@@ -19,7 +19,9 @@ enum class StandbyStyle : uint8_t { Static, Clock, COUNT };  // D006
 
 // Bump SETTINGS_VERSION whenever this struct changes, and add a migration in
 // settings.cpp so a firmware update keeps the user's settings.
-constexpr uint16_t SETTINGS_VERSION = 2;  // 2 (0.9.16): AM/PM layout appended; v1 loads as is
+constexpr uint16_t SETTINGS_VERSION = 3;  // 2 (0.9.16): AM/PM layout appended; v1 loads as is
+// 3 (0.9.34): developer byte. Settings from version 1 or 2 come from Alec's own bench box:
+// they load fully unlocked with developer mode on (D035). A blank box starts locked.
 
 struct Settings {
   // General (D006)
@@ -39,7 +41,7 @@ struct Settings {
   uint8_t life_regen_on_loop;
   uint8_t life_always_count;
   uint8_t life_end_stats;
-  // Unlocks (T018)
+  // Unlocks (T018, D035): 2 bits per code (unlock.h): the level it unlocked, 0 = unused
   uint8_t unlocked_mask;
   // Life, 0.6.0: taken from reserved, so 0 must mean the old behaviour (no version bump)
   uint8_t life_dead_edges;    // 0 = borders loop round (torus, default); 1 = cells past the edge are dead
@@ -63,7 +65,8 @@ struct Settings {
   uint8_t clock24_set, clock24_h, clock24_w, clock24_gap, clock24_cgap, clock24_edge;
   uint8_t ampm_mw;            // 0.9.18: width of the M (0 = same as ampm_w)
   uint8_t clock_battery;      // 0.9.23: 1 = battery icon on the clock face (Clock settings > Show battery); 0 = no
-  uint8_t reserved2[6];      // room to grow (must stay zero)
+  uint8_t developer;          // 0.9.34 (D031, D035): 1 = developer mode on
+  uint8_t reserved2[5];      // room to grow (must stay zero)
 };
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017
