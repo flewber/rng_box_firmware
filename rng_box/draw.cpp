@@ -513,7 +513,7 @@ void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb) {
   if (fill == BATTERY_FILL_FULL) {
     // Charged on USB: full bar and a white check mark, 3 px strokes (Alec, 2026-12-17).
     c.fillRect(x + 4, y + 4, BATTERY_FILL_MAX, h - 8, BLACK);
-    const int16_t cx = x + w / 2 - 7, cy = y + h / 2 + 1;
+    const int16_t cx = x + w / 2 - 7, cy = y + h / 2;  // 0.9.40: 1 px higher (Alec)
     for (int t = -1; t <= 1; t++) {
       c.drawLine(cx, cy + t, cx + 4, cy + 4 + t, WHITE);
       c.drawLine(cx + 4, cy + 4 + t, cx + 13, cy - 5 + t, WHITE);
