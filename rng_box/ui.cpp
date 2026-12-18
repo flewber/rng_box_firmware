@@ -346,7 +346,7 @@ bool on_service_page() {
 const char* const RELOCK_ITEMS[] = {"Cancel", "Yes, lock the box"};
 bool relock_event(Event e) {
   if (!relock_open) return false;
-  if (e == Event::TurnCW || e == Event::TurnCCW) relock_sel = relock_sel ? 0 : 1;
+  if (e == Event::TurnCW || e == Event::TurnCCW) relock_sel = e == Event::TurnCW ? 1 : 0;  // D039: CW down
   else if (e == Event::Click) {
     relock_open = false;
     if (relock_sel == 1) {

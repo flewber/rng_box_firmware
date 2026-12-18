@@ -159,8 +159,9 @@ class RngMode : public Mode {
       gear_focus_ = false;
       return true;
     }
-    // ui-spec section 3: on the 1 in N page, turn toggles focus between result and gear.
-    if (e == Event::TurnCW || e == Event::TurnCCW) { gear_focus_ = !gear_focus_; return true; }
+    // ui-spec section 3: on the 1 in N page, turn moves focus between result and gear.
+    // D039: clockwise goes down to the gear, counter-clockwise up to the result.
+    if (e == Event::TurnCW || e == Event::TurnCCW) { gear_focus_ = e == Event::TurnCW; return true; }
     if (e == Event::Click && gear_focus_) {
       editor_.begin(n(), 9, true);
       editing_ = true;

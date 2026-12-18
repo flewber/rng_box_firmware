@@ -137,7 +137,9 @@ class LifeMode : public Mode {
         return false;
       case Page::Run:
         if (e == Event::TurnCW || e == Event::TurnCCW) {
-          info_focus_ = overlay_on() ? !info_focus_ : false;
+          // The first turn shows the overlay with the gear selected; then (D039) clockwise
+          // goes down to the gear, counter-clockwise up to the info icon above it.
+          info_focus_ = overlay_on() ? e == Event::TurnCCW : false;
           overlay_until_ = millis() + OVERLAY_MS;
           return true;
         }

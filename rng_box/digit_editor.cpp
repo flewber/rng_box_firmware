@@ -21,7 +21,7 @@ DigitEditor::Result DigitEditor::on_event(Event e) {
     case Event::TurnCCW: {
       int step = e == Event::TurnCW ? 1 : -1;
       if (cur_ < n_) d_[cur_] = (d_[cur_] + 10 + step) % 10;
-      else if (reset_) cur_ = cur_ == n_ ? n_ + 1 : n_;
+      else if (reset_) cur_ = step > 0 ? n_ + 1 : n_;  // D039: CW right to [Reset], CCW left to [Save]
       break;
     }
     case Event::Click:
