@@ -306,7 +306,7 @@ class ClockMode : public Mode {
         face(c, last_minute_, last_minute_ >= 0);
         if (settings().clock_battery) {  // D032 icon, top right (Clock settings > Show battery)
           BatteryLevel b = power_battery_level();
-          draw::battery_icon(c, b.pct, b.usb);
+          draw::battery_icon(c, b.pct, b.usb, b.full);
         }
         if (gear_shown_) draw::gear(c, true);
         break;

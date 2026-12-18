@@ -18,7 +18,11 @@ bool power_battery_low();   // battery icon below 15% (D006). T011 stub: always 
 uint16_t power_vbat_mv();   // 2 x GP27; under ~2 V means no divider fitted
 // % from raw readings; -1 = unknown (no divider and on USB).
 int power_pct_from_mv(uint16_t vbat_mv, uint16_t vsys_mv, bool usb);
-struct BatteryLevel { int8_t pct; bool usb; };
+// full: on USB and the pack reads charged (Vbat at or over FULL_ON_MV raw, until it falls
+// under FULL_OFF_MV): the icon shows a check mark instead of the bolt (Alec, 2026-12-17).
+// The GP27 divider reads about 4% low (T026); the highest raw reading ever logged was 4115 mV.
+constexpr uint16_t FULL_ON_MV = 4100, FULL_OFF_MV = 4080;
+struct BatteryLevel { int8_t pct; bool usb; bool full; };
 // Read at most every 5 s, cached between; fresh = read now (USB just came or went).
 BatteryLevel power_battery_level(bool fresh = false);
 

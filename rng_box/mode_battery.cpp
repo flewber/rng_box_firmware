@@ -191,7 +191,9 @@ class BatteryMode : public Mode {
   void render(GFXcanvas1& c) override {
     char b[48];
     c.setTextWrap(false);
-    draw::title(c, "Battery test");
+    draw::title(c, "Battery test", draw::TITLE_ICON_W);
+    BatteryLevel lvl = power_battery_level();  // the same icon as the menus (D032)
+    draw::battery_icon(c, lvl.pct, lvl.usb, lvl.full);
     int y = 76;
     auto line = [&](const char* s) { draw::text_at(c, s, 14, y, draw::FONT_MED); y += 38; };
     snprintf(b, sizeof b, "Vsys: %.3fV", vsys_ / 1000.0f);

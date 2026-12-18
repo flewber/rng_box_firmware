@@ -475,7 +475,7 @@ int8_t battery_fill_px(int pct) {
   return (int8_t)f;
 }
 
-void battery_icon(GFXcanvas1& c, int pct, bool usb) { battery_icon_fill(c, battery_fill_px(pct), usb); }
+void battery_icon(GFXcanvas1& c, int pct, bool usb, bool full) { battery_icon_fill(c, battery_fill(pct, full), usb); }
 
 void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb) {
   // Body 36 x 22 with a 2 px outline, tip on the right; centred in the 44 px title bar
@@ -484,6 +484,16 @@ void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb) {
   c.fillRect(x, y, w, h, BLACK);
   c.fillRect(x + 2, y + 2, w - 4, h - 4, WHITE);
   c.fillRect(x + w, y + 6, 4, h - 12, BLACK);
+  if (fill == BATTERY_FILL_FULL) {
+    // Charged on USB: full bar and a white check mark, 3 px strokes (Alec, 2026-12-17).
+    c.fillRect(x + 4, y + 4, BATTERY_FILL_MAX, h - 8, BLACK);
+    const int16_t cx = x + w / 2 - 7, cy = y + h / 2 + 1;
+    for (int t = -1; t <= 1; t++) {
+      c.drawLine(cx, cy + t, cx + 4, cy + 4 + t, WHITE);
+      c.drawLine(cx + 4, cy + 4 + t, cx + 13, cy - 5 + t, WHITE);
+    }
+    return;
+  }
   if (fill >= 0) {
     c.fillRect(x + 4, y + 4, fill, h - 8, BLACK);
   } else if (!usb) {

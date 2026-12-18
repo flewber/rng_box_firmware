@@ -27,7 +27,7 @@ struct TagBattery { bool low; int8_t fill; bool usb; };
 
 TagBattery tag_battery_now() {
   BatteryLevel b = power_battery_level(true);
-  return {power_battery_low(), draw::battery_fill_px(b.pct), b.usb};
+  return {power_battery_low(), draw::battery_fill(b.pct, b.full), b.usb};
 }
 
 uint32_t make_tag(PanelKind k, const TagBattery& t, uint16_t data) {
@@ -106,7 +106,7 @@ void restore_panel(uint32_t tag) {
   bool battery_low = (tag >> 22) & 1;
   bool usb = (tag >> 21) & 1;
   uint8_t f = (tag >> 16) & 31;
-  int8_t fill = f > draw::BATTERY_FILL_MAX ? -1 : (int8_t)f;
+  int8_t fill = f > draw::BATTERY_FILL_MAX && f != draw::BATTERY_FILL_FULL ? -1 : (int8_t)f;
   uint16_t data = tag & 0xFFFF;
   GFXcanvas1& c = display_shown_canvas();
   switch (kind) {
@@ -519,7 +519,7 @@ void render(GFXcanvas1& c) {
   }
   // Menu screens: battery level, top right (D032). The Settings pop-up starts below it.
   BatteryLevel b = power_battery_level();
-  draw::battery_icon(c, b.pct, b.usb);
+  draw::battery_icon(c, b.pct, b.usb, b.full);
 }
 
 void standby_poll() {
@@ -705,6 +705,13 @@ void ui_loop() {
       }
     }
     usb_last = u;
+    // The pack reached (or left) "full" on USB: redraw so the check mark follows.
+    static bool full_shown = false;
+    bool f = power_battery_level().full;
+    if (f != full_shown) {
+      full_shown = f;
+      if (screen != Screen::ModePage || cur_mode == ModeId::Clock || cur_mode == ModeId::Battery) dirty = true;
+    }
   }
   if (dirty) {
     dirty = false;
