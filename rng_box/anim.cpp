@@ -318,28 +318,31 @@ const char* const CAPS[COUNT - 3] = {"Crystal growth: random walkers stick",
                                      "Maze: random carve, then flood fill solve", "Forest fire: grow, lightning, burn"};
 const char* const INFO[COUNT] = {
     // Day and Night
-    "Rule B3678/S34678 (4 px cells, the edges loop round). Each generation, every cell "
-    "counts its 8 neighbours, and all cells change at once:\n"
+    "On 4 px cells; the edges loop round. Each generation, every cell counts its 8 "
+    "neighbours, and all cells change at once:\n"
     "- a dead (white) cell is born with 3, 6, 7 or 8;\n"
     "- a live (black) cell survives with 3, 4, 6, 7 or 8.\n\n"
     "Black and white follow the same rule: swap every cell and it behaves the same, so black "
     "blobs and white holes both grow and wander.\n\n"
-    "Start: each cell is one bit from the hardware TRNG.",
+    "Start: each cell is one bit from the hardware TRNG.\n\n"
+    "Rule code: B3678/S34678 (B: born with, S: survives with).",
     // Seeds
-    "Rule B2/S (2 px cells, the edges loop round). Each generation, every cell counts its 8 "
+    "On 2 px cells; the edges loop round. Each generation, every cell counts its 8 "
     "neighbours, and all cells change at once:\n"
     "- a dead cell is born with exactly 2;\n"
     "- every live cell dies: none survives.\n\n"
     "Even so it explodes: sparks keep breeding and spread over the whole screen.\n\n"
-    "Start: an 8 x 8 patch in the middle, one hardware TRNG bit per cell.",
+    "Start: an 8 x 8 patch in the middle, one hardware TRNG bit per cell.\n\n"
+    "Rule code: B2/S (B: born with, S: survives with; nothing after S: none survive).",
     // Maze rule
-    "Rule B3/S12345 (2 px cells, the edges loop round). Each generation, every cell counts "
-    "its 8 neighbours, and all cells change at once:\n"
+    "On 2 px cells; the edges loop round. Each generation, every cell counts its 8 "
+    "neighbours, and all cells change at once:\n"
     "- a dead cell is born with exactly 3;\n"
     "- a live cell survives with 1 to 5.\n\n"
     "It grows outwards as thin walls with corridors between them, like a maze, then "
     "settles.\n\n"
-    "Start: a 24 x 24 patch in the middle, one hardware TRNG bit per cell.",
+    "Start: a 24 x 24 patch in the middle, one hardware TRNG bit per cell.\n\n"
+    "Rule code: B3/S12345 (B: born with, S: survives with).",
     // Crystal growth
     "Diffusion-limited aggregation (4 px cells). One cell starts in the middle. A walker "
     "appears on a circle just outside the crystal and steps up, down, left or right at "

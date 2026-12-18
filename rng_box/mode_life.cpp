@@ -40,13 +40,14 @@ struct SlotHeader { uint32_t magic; uint8_t version, px, reserved[2]; uint16_t w
 
 // Info page (T032).
 const char* const INFO_TEXT =
-    "Conway's Game of Life, rule B3/S23. Each generation, every cell counts its 8 "
-    "neighbours, and all cells change at once:\n"
+    "Conway's Game of Life. Each generation, every cell counts its 8 neighbours, and all "
+    "cells change at once:\n"
     "- a dead (white) cell is born with exactly 3;\n"
     "- a live (black) cell survives with 2 or 3, else it dies.\n\n"
     "Start: each cell is one bit from the hardware TRNG, so about half start alive.\n\n"
     "A run ends where the grid starts to repeat (the box looks ahead to find it). Random "
-    "flips (a setting) flip cells picked by the TRNG; then a run never ends.";
+    "flips (a setting) flip cells picked by the TRNG; then a run never ends.\n\n"
+    "Rule code: B3/S23 (B: born with, S: survives with).";
 
 const char* const FLIP_NAMES[] = {"off", "1 per 100 gens", "1 per 10 gens", "1 per gen", "3 per gen", "10 per gen"};
 static_assert(sizeof FLIP_NAMES / sizeof FLIP_NAMES[0] == sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0], "");
