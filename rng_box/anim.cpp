@@ -1,5 +1,6 @@
 // Life-like animation demos (T028). All randomness is read from the TRNG (D018, D019).
-//  0-2  Life rule variants on the Life engine: Day and Night, Seeds, Maze.
+//  0-2  Life rule variants on the Life engine: Day and Night, Seeds, Maze. They end when
+//       the grid repeats (frozen or blinking), T033.
 //  3    Crystal growth (diffusion-limited aggregation): random walkers stick to a seed.
 //       Throughput is bound by the TRNG (2 bits a walker step, about 8.5 kbit/s): about
 //       1,000 steps (0.25 s of TRNG) per update. A walker far from the crystal jumps
@@ -9,7 +10,7 @@
 //       (drawn grey) from top left to bottom right; then only the path stays grey.
 //  5    Forest fire: trees grow at random places, lightning strikes now and then, fire
 //       spreads to the four neighbours.
-// The finite ones (crystal, maze) hold the finished picture for HOLD_MS and start again.
+// The finite ones (rules once they repeat, crystal, maze) hold the finished picture for HOLD_MS and start again.
 // (Langton's ants removed in T031 and HighLife in T032, Alec 2026-12-17.)
 // Each one has an info page (info(), T032): its rule, and where its randomness goes.
 #include "anim.h"
@@ -51,7 +52,16 @@ const Rule RULES[3] = {
     {"Maze rule", "Maze B3/S12345 from a random blob", B(3), B(1) | B(2) | B(3) | B(4) | B(5), 2, 24},
 };
 
+// End (T033): a grid that repeats one of the last HIST generations (frozen, blinking, or
+// all dead) has nothing more to show: hold it HOLD_MS, then start a new one. Compared by
+// the 32-bit ID hash (life_core); a false match (about 1 in 70 million per update) would
+// only end a run early. A run that keeps changing (Day and Night often does) never ends.
+constexpr int HIST = 64;
+uint32_t hist[HIST];
+const Rule* rule = nullptr;
+
 void rule_start(const Rule& r) {
+  rule = &r;
   geom = life::geom_for(r.px);
   geom.born = r.born;
   geom.survive = r.survive;
@@ -61,11 +71,19 @@ void rule_start(const Rule& r) {
   for (int y = y0; y < y0 + h; y++)
     for (int x = x0; x < x0 + w; x++)
       if (trng_bits(1)) cur->r[y][x >> 5] |= 1u << (x & 31);
+  count = 0;
+  done_at = 0;
 }
 
 bool rule_frame() {
+  if (done_at) { if (!hold_over()) return false; rule_start(*rule); return true; }
   life::step(geom, *cur, *nxt);
   life::Grid* t = cur; cur = nxt; nxt = t;
+  uint32_t h = life::id_hash(geom, *cur);
+  for (int k = 0; k < HIST && k < (int)count; k++)
+    if (hist[k] == h) { done_at = millis() | 1; return true; }
+  hist[count % HIST] = h;
+  count++;
   return true;
 }
 
