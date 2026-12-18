@@ -36,6 +36,10 @@ extern const char* const LOCKED;
 void lock_icon(GFXcanvas1& c, int16_t x, int16_t baseline);  // 14 x 18 px, bottom on the baseline
 // Alec's emblem (D017), drawn at `scale` (1 = 200 x 200 px, 2 = 100 x 100) from (x, y).
 void emblem(GFXcanvas1& c, int16_t x, int16_t y, uint8_t scale = 1);
+// The emblem (full size) with the point at its top on the screen's centre line (Alec,
+// 2026-12-17): that point is at x 85.5 of the 200 px bitmap, not at its middle.
+constexpr int16_t EMBLEM_TIP_X = 86;
+inline void emblem_centered(GFXcanvas1& c, int16_t y) { emblem(c, c.width() / 2 - EMBLEM_TIP_X, y, 1); }
 // Pop-up list drawn over the current screen (Settings > Action, Life settings): up to 7
 // rows, scroll bar when longer, cursor box on sel, a dot on the saved choice (mark; -1 none).
 void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int mark);

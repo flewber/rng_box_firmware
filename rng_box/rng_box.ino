@@ -50,7 +50,7 @@ void setup() {
   Serial.printf("rng_box %s: wake %u, buttons 0x%X, alarm %d, rtc %d, tag 0x%08lX, HOLD at %lu us\n",
                 cfg::FW_VERSION, (unsigned)wake, held, alarm, rtc_ok, (unsigned long)tag,
                 (unsigned long)power_hold_us());
-  Serial.printf("rng_box: mode %u (D035: 0 developer, 1 unlocked, 4 locked demo)\n", unlock::mode_number());
+  Serial.printf("rng_box: user access level %u (D037: 0 developer, 1 unlocked, 4 locked demo)\n", unlock::access_level());
   ui_boot(wake, tag, rtc_ok);
 }
 

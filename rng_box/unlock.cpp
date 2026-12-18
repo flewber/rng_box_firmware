@@ -75,7 +75,7 @@ uint8_t level() {
   return n;
 }
 
-uint8_t mode_number() {
+uint8_t access_level() {
   uint8_t l = level();
   if (l < CODES) return 4 - l;
   return settings().developer ? 0 : 1;

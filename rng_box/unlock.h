@@ -20,9 +20,9 @@ enum class Feature : uint8_t {
 
 uint8_t level();  // codes used, 0..3
 inline bool full() { return level() >= CODES; }
-// Alec's mode number (D035): 0 developer, 1 fully unlocked, 2 one code left, 3 two codes
-// left, 4 locked demo mode (three codes left). Shown in Settings > About.
-uint8_t mode_number();
+// User access level (D035, D037): 0 developer, 1 fully unlocked, 2 one code left, 3 two
+// codes left, 4 locked demo mode (three codes left). Shown in Settings > About.
+uint8_t access_level();
 bool has(Feature f);
 
 enum class Result : uint8_t { Invalid, Unlocked, AlreadyUsed };

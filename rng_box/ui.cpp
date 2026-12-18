@@ -500,7 +500,7 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_BATTERY], 44, "Battery test");
       snprintf(lines[SET_DEMOS], 44, "Demos");
       snprintf(lines[SET_STORAGE], 44, "Storage: white + off");
-      snprintf(lines[SET_ABOUT], 44, "About: v%s, mode %u", cfg::FW_VERSION, unlock::mode_number());
+      snprintf(lines[SET_ABOUT], 44, "About");
       uint8_t rows[SET_COUNT], n = settings_rows(rows);
       if (set_sel >= n) set_sel = n - 1;
       const char* items[SET_COUNT];
@@ -547,7 +547,7 @@ void standby_poll() {
 void show_splash() {
   GFXcanvas1& c = display_canvas();
   draw::clear(c);
-  draw::emblem(c, (c.width() - 200) / 2, 20);
+  draw::emblem_centered(c, 20);
   draw::text_centered(c, "Created by Alec", 270, draw::FONT_MED);
   display_present(Refresh::Full);
   delay(3000);

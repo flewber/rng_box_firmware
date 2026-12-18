@@ -124,45 +124,67 @@ class UnlockMode : public Mode {
 
 UnlockMode g_unlock;
 
-// Settings > About (Alec, 2026-12-17): the emblem, "Created by Alec", the firmware
-// version and mode, and the source link. The QR code only once fully unlocked: the repo
-// stays private until then (D017). Click, Back or Action: back to Settings.
+// Settings > About (D037). Page 1: the emblem, "Created by Alec" and the version, all
+// centred. A dial turn puts a box round the version; click on it opens page 2: the QR code
+// and URL of the source, the version and the user access level. The QR code and URL only
+// once fully unlocked: the repo stays private until then (D017). Back: page 2 to page 1,
+// page 1 to Settings. Action does nothing here.
 class AboutMode : public Mode {
  public:
   const char* title() const override { return "About"; }
-  void enter() override { finished_ = false; }
+  void enter() override { finished_ = false; boxed_ = false; details_ = false; }
   void generate() override {}
   bool finished() const override { return finished_; }
   bool on_event(Event e) override {
-    if (e == Event::Click || e == Event::Back || e == Event::Action) finished_ = true;
+    if (details_) {
+      if (e == Event::Click || e == Event::Back) details_ = false;
+      return true;
+    }
+    if (e == Event::TurnCW || e == Event::TurnCCW) boxed_ = true;
+    else if (e == Event::Click && boxed_) details_ = true;
+    else if (e == Event::Back) finished_ = true;
     return true;
   }
   void render(GFXcanvas1& c) override {
-    char v[48];
-    snprintf(v, sizeof v, "Firmware v%s, mode %u", cfg::FW_VERSION, unlock::mode_number());
+    char v[24], lvl[40];
+    snprintf(v, sizeof v, "v%s", cfg::FW_VERSION);
+    snprintf(lvl, sizeof lvl, "User access level: %u", unlock::access_level());
+    if (!details_) {
+      draw::emblem_centered(c, 6);
+      draw::text_centered(c, "Created by Alec", 244, draw::FONT_MED);
+      draw::text_centered(c, v, 284, draw::FONT_SMALL);
+      if (boxed_) {
+        int16_t bx, by;
+        uint16_t bw, bh;
+        c.setFont(draw::FONT_SMALL);
+        c.setTextSize(1);
+        c.getTextBounds(v, 0, 0, &bx, &by, &bw, &bh);
+        const int16_t w = (int16_t)bw + 24, x = (c.width() - w) / 2;
+        c.drawRect(x, 260, w, 34, draw::BLACK);
+        c.drawRect(x + 1, 261, w - 2, 32, draw::BLACK);
+      }
+      return;
+    }
     if (unlock::full()) {
-      // Emblem top left, QR top right with the version under it, credit and URL below.
-      draw::emblem(c, 8, 4, 1);  // 200 x 200
       constexpr int16_t M = 5;
-      const int16_t size = QR_N * M, x0 = c.width() - size - 12, y0 = 12;
+      const int16_t size = QR_N * M, x0 = (c.width() - size) / 2, y0 = 8;
       for (int y = 0; y < QR_N; y++)
         for (int x = 0; x < QR_N; x++)
           if (QR_ROWS[y][x] == '1') c.fillRect(x0 + x * M, y0 + y * M, M, M, draw::BLACK);
-      c.setFont(draw::FONT_TINY);
-      c.setTextSize(1);
-      c.setCursor(x0, y0 + size + 22);
-      c.print(v + 9);  // "v0.9.34, mode 0" under the QR code
-      draw::text_centered(c, "Created by Alec", 250, draw::FONT_MED);
-      draw::text_centered(c, QR_URL + 8, 288, draw::FONT_TINY);
+      draw::text_centered(c, QR_URL + 8, y0 + size + 22, draw::FONT_TINY);
+      draw::text_centered(c, v, 240, draw::FONT_SMALL);
+      draw::text_centered(c, lvl, 276, draw::FONT_SMALL);
     } else {
-      draw::emblem(c, (c.width() - 200) / 2, 10, 1);
-      draw::text_centered(c, "Created by Alec", 252, draw::FONT_MED);
-      draw::text_centered(c, v, 284, draw::FONT_TINY);
+      draw::title(c, "About");
+      draw::text_centered(c, v, 110, draw::FONT_MED);
+      draw::text_centered(c, lvl, 160, draw::FONT_SMALL);
+      draw::text_centered(c, "Source code: comes with", 220, draw::FONT_SMALL);
+      draw::text_centered(c, "the last unlock code", 250, draw::FONT_SMALL);
     }
   }
 
  private:
-  bool finished_ = false;
+  bool finished_ = false, boxed_ = false, details_ = false;
 };
 AboutMode g_about;
 }  // namespace
