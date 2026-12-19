@@ -15,6 +15,9 @@ enum class Refresh : uint8_t {
 
 void display_begin();
 GFXcanvas1& display_canvas();  // render target for the next frame
+// Where draw::grey() drew grey on display_canvas() for the next frame (black = grey); a
+// full refresh draws those areas white and adds the grey with a partial right after.
+GFXcanvas1& display_grey_mask();
 
 // After a cold boot the controller RAM is lost. If the caller can re-render exactly what
 // the panel shows, it draws it into display_shown_canvas() and marks it valid; otherwise

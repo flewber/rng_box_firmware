@@ -10,6 +10,12 @@ extern const GFXfont* const FONT_BIG;    // 24 pt
 extern const GFXfont* const FONT_TINY;   // 9 pt, for running text (info pages)
 
 void clear(GFXcanvas1& c);
+// 50% grey (0.9.45): a 1 px checkerboard over the rectangle. Drawn on the display canvas
+// it is also marked in the display's grey mask, so a full refresh lays it down with a
+// follow-up partial refresh: on this panel a checkerboard written by a partial refresh
+// looks like an even grey, written by a full refresh like a crisp checkerboard (Alec,
+// 2026-12-18: the maze flood looked grey, the firebreak did not). Use it for every grey.
+void grey(GFXcanvas1& c, int16_t x, int16_t y, int16_t w, int16_t h);
 void text_at(GFXcanvas1& c, const char* s, int16_t x, int16_t baseline, const GFXfont* f);
 void text_centered(GFXcanvas1& c, const char* s, int16_t baseline, const GFXfont* f, uint8_t size = 1);
 // right: px kept free at the right end of the title bar (battery icon on menu screens).

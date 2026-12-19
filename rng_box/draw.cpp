@@ -1,4 +1,5 @@
 #include "draw.h"
+#include "display.h"
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -16,6 +17,12 @@ const GFXfont* const FONT_BIG = &FreeSansBold24pt7b;
 const GFXfont* const FONT_TINY = &FreeSansBold9pt7b;
 
 void clear(GFXcanvas1& c) { c.fillScreen(WHITE); }
+
+void grey(GFXcanvas1& c, int16_t x, int16_t y, int16_t w, int16_t h) {
+  for (int16_t dy = 0; dy < h; dy++)
+    for (int16_t dx = (x + y + dy) & 1; dx < w; dx += 2) c.drawPixel(x + dx, y + dy, BLACK);
+  if (&c == &display_canvas()) display_grey_mask().fillRect(x, y, w, h, BLACK);
+}
 
 void text_at(GFXcanvas1& c, const char* s, int16_t x, int16_t baseline, const GFXfont* f) {
   c.setFont(f);

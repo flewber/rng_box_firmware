@@ -257,16 +257,18 @@ void maze_render(GFXcanvas1& c) {
       uint8_t v = st[y * UW + x];
       int16_t X = MOX + x * 4, Y = y * 4;
       if (v == 1) c.fillRect(X, Y, 4, 4, BLACK);
-      else if (v >= 2)  // flood, and then the solution path: 50% grey (checkerboard)
-        for (int dy = 0; dy < 4; dy++)
-          for (int dx = (X + Y + dy) & 1; dx < 4; dx += 2) c.drawPixel(X + dx, Y + dy, BLACK);
+      else if (v >= 2)  // flood, and then the solution path: 50% grey
+        draw::grey(c, X, Y, 4, 4);
     }
 }
 
 // ---------- 5: forest fire, 4 px cells, 100 x 75 ----------
 // st: 0 empty, 1 tree, 2 burning, 3 firebreak (Firewall setting, 0.9.44: no tree grows
 // there and fire never enters it, since only 0 grows and only 1 ignites).
-constexpr int FW = 100, FH = 75, GROW_PER_FRAME = 90, LIGHTNING_ONE_IN = 12;
+constexpr int FW = 100, FH = 75, GROW_PER_FRAME = 90;
+// 0.9.45: lightning strikes every N generations (Forest fire settings, 8 to 256; default 32).
+// A generation is one fire_spread step; each panel update runs two.
+uint32_t fire_gen = 0;
 
 // Firebreak layout (Alec's sketch 2026-12-18), 2 cells thick, in cells (x, y): a bracket
 // open to the right (top and bottom rows x 22-77, left side x 22) and a line from the
@@ -290,6 +292,7 @@ void fire_strike() {
 void fire_start() {
   for (int i = 0; i < FW * FH; i++) st[i] = trng_bits(2) != 0;  // 75% trees: dense enough for big fires
   if (settings().fire_firewall) fire_walls();
+  fire_gen = 0;
   fire_strike();
 }
 
@@ -306,13 +309,17 @@ void fire_spread() {
 }
 
 bool fire_frame() {
-  fire_spread();
-  fire_spread();
+  const uint16_t every = fire_lightning_gens(settings().fire_lightning);
+  bool strike = false;
+  for (int k = 0; k < 2; k++) {
+    fire_spread();
+    if (++fire_gen % every == 0) strike = true;
+  }
   for (int k = 0; k < GROW_PER_FRAME; k++) {
     int i = trng_uniform(FW * FH);
     if (st[i] == 0) st[i] = 1;
   }
-  if (trng_uniform(LIGHTNING_ONE_IN) == 0) fire_strike();
+  if (strike) fire_strike();
   return true;
 }
 
@@ -325,8 +332,7 @@ void fire_render(GFXcanvas1& c) {
       else if (v == 2)                            // fire: an X
         for (int k = 0; k < 4; k++) { c.drawPixel(X + k, Y + k, BLACK); c.drawPixel(X + 3 - k, Y + k, BLACK); }
       else if (v == 3)                            // firebreak: solid 50% grey, no gaps
-        for (int dy = 0; dy < 4; dy++)
-          for (int dx = (X + Y + dy) & 1; dx < 4; dx += 2) c.drawPixel(X + dx, Y + dy, BLACK);
+        draw::grey(c, X, Y, 4, 4);
     }
 }
 
@@ -378,10 +384,10 @@ const char* const INFO[COUNT] = {
     "Held 6 s, then a new maze.",
     // Forest fire
     "4 px cells: squares are trees, X is fire. Each update:\n"
-    "- fire spreads to the neighbouring trees (up, down, left, right), twice;\n"
-    "- a burning cell burns out and leaves empty ground;\n"
+    "- two generations: fire spreads to the neighbouring trees (up, down, left, right) "
+    "and a burning cell burns out and leaves empty ground;\n"
     "- 90 random places grow a tree if empty;\n"
-    "- 1 update in 12, lightning hits a random tree.\n\n"
+    "- every 32 generations (gear: 8 to 256), lightning hits a random tree.\n\n"
     "Start: each cell is a tree with chance 3 in 4. Every place and chance comes from the "
     "hardware TRNG. It never ends.\n\n"
     "Firewall (gear): grey firebreak lines where no tree grows, so fire cannot cross them.",
@@ -392,7 +398,7 @@ const char* title(uint8_t i) { return i < COUNT ? TITLES[i] : ""; }
 const char* caption(uint8_t i) { return i < 3 ? RULES[i].cap : i < COUNT ? CAPS[i - 3] : ""; }
 const char* info(uint8_t i) { return i < COUNT ? INFO[i] : ""; }
 
-bool has_settings(uint8_t i) { return i == 5; }  // Forest fire: Firewall
+bool has_settings(uint8_t i) { return i == 5; }  // Forest fire: Firewall, Lightning
 
 void start(uint8_t i) {
   switch (i) {

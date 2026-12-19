@@ -67,8 +67,16 @@ struct Settings {
   uint8_t clock_battery;      // 0.9.23: 1 = battery icon on the clock face (Clock settings > Show battery); 0 = no
   uint8_t developer;          // 0.9.34 (D031, D035): 1 = developer mode on
   uint8_t fire_firewall;      // 0.9.44: Forest fire settings > Firewall; 1 = on, 0 = off (default)
-  uint8_t reserved2[4];      // room to grow (must stay zero)
+  int8_t fire_lightning;      // 0.9.45: Forest fire lightning every FIRE_LIGHTNING_BASE << n generations,
+                              // n -2..3 (8 to 256); 0 = 32 (default; older settings read 0)
+  uint8_t reserved2[3];      // room to grow (must stay zero)
 };
+
+constexpr uint16_t FIRE_LIGHTNING_BASE = 32;
+constexpr int8_t FIRE_LIGHTNING_MIN = -2, FIRE_LIGHTNING_MAX = 3;  // 8 .. 256 generations
+inline uint16_t fire_lightning_gens(int8_t n) {
+  return n >= 0 ? FIRE_LIGHTNING_BASE << n : FIRE_LIGHTNING_BASE >> -n;
+}
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017
 // Random cell flips, in flips per 100 generations: off, 1/100 gens, 1/10, 1/gen, 3/gen, 10/gen
