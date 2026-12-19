@@ -9,9 +9,15 @@
 //   so no gear) for 8 s; click on it opens the info page (the rule, how cells are made),
 //   which pauses the animation. On the info page: turn = next or previous page, click or
 //   Back = back to the animation.
+//   0.9.44 (Alec 2026-12-18): a demo with settings (anim::has_settings: Forest fire) shows
+//   the gear too, as Game of Life: the first turn selects the gear, then (D039) clockwise
+//   goes down to the gear, counter-clockwise up to the info icon above it. Click on the
+//   gear opens its settings page (paused): click toggles the row, Back returns and starts
+//   a new run if anything changed (Forest fire: Firewall on / off).
 #include "anim.h"
 #include "draw.h"
 #include "modes.h"
+#include "settings.h"
 
 namespace {
 constexpr uint32_t CAPTION_MS = 6000, HOLD_START_MS = 1000, ICON_MS = 8000;
@@ -25,6 +31,15 @@ class SimMode : public Mode {
 
   bool on_event(Event e) override {
     const bool turn = e == Event::TurnCW || e == Event::TurnCCW;
+    if (settings_page_) {
+      if (e == Event::Click) { settings().fire_firewall ^= 1; return true; }
+      if (e == Event::Back) {
+        settings_page_ = false;
+        if (settings().fire_firewall != firewall_before_) { settings_save(); start(); }
+        else full_next_ = true;
+      }
+      return true;  // turns and Action do nothing on this one-row page
+    }
     if (info_) {
       if (turn) {
         int p = info_page_ + (e == Event::TurnCW ? 1 : -1);
@@ -34,13 +49,24 @@ class SimMode : public Mode {
       }
       return true;  // Action does nothing here
     }
-    if (turn) { icon_until_ = millis() + ICON_MS; if (!icon_until_) icon_until_ = 1; return true; }
-    if (e == Event::Click && icon_until_) { info_ = true; info_page_ = 0; icon_until_ = 0; return true; }
+    if (turn) {
+      // With a gear: the first turn selects it; then CW = gear, CCW = info (D039).
+      info_focus_ = anim::has_settings(sel_) ? (icon_until_ && e == Event::TurnCCW) : true;
+      icon_until_ = millis() + ICON_MS;
+      if (!icon_until_) icon_until_ = 1;
+      return true;
+    }
+    if (e == Event::Click && icon_until_) {
+      icon_until_ = 0;
+      if (info_focus_) { info_ = true; info_page_ = 0; }
+      else { settings_page_ = true; firewall_before_ = settings().fire_firewall; }
+      return true;
+    }
     return false;  // click and Action: new start; Back: the Simulations menu
   }
 
   bool tick(uint32_t now) override {
-    if (info_) return false;  // paused under the info page
+    if (info_ || settings_page_) return false;  // paused under the info or settings page
     bool icon_off = icon_until_ && (int32_t)(now - icon_until_) >= 0;
     if (icon_off) icon_until_ = 0;
     if ((int32_t)(now - hold_until_) < 0) return icon_off;
@@ -54,13 +80,29 @@ class SimMode : public Mode {
       info_pages_ = draw::text_page(c, anim::title(sel_), anim::info(sel_), info_page_);
       return;
     }
+    if (settings_page_) {
+      static char row[32];
+      snprintf(row, sizeof row, "Firewall: %s", settings().fire_firewall ? "on" : "off");
+      const char* items[1] = {row};
+      draw::title(c, "Forest fire settings");
+      draw::menu(c, items, 1, 0, 50);
+      draw::text_centered(c, "click: change   Back: return", 296, draw::FONT_SMALL);
+      return;
+    }
     anim::render(sel_, c);
     if (caption_until_) {
       c.fillRect(0, c.height() - 30, c.width(), 30, draw::WHITE);
       c.drawFastHLine(0, c.height() - 31, c.width(), draw::BLACK);
       draw::text_at(c, anim::caption(sel_), 6, c.height() - 8, draw::FONT_SMALL);
     }
-    if (icon_until_) draw::info_icon(c, true, false);
+    if (icon_until_) {
+      if (anim::has_settings(sel_)) {
+        draw::gear(c, !info_focus_);
+        draw::info_icon(c, info_focus_, true);
+      } else {
+        draw::info_icon(c, true, false);
+      }
+    }
   }
 
   Refresh refresh_hint() override {
@@ -77,6 +119,7 @@ class SimMode : public Mode {
     anim::start(sel_);
     full_next_ = true;
     info_ = false;
+    settings_page_ = false;
     icon_until_ = 0;
     hold_until_ = millis() + HOLD_START_MS;
     caption_until_ = millis() + CAPTION_MS;
@@ -86,7 +129,8 @@ class SimMode : public Mode {
 
   uint8_t sel_ = 0;
   uint32_t hold_until_ = 0, caption_until_ = 0, icon_until_ = 0;
-  bool full_next_ = true, info_ = false;
+  bool full_next_ = true, info_ = false, settings_page_ = false, info_focus_ = true;
+  uint8_t firewall_before_ = 0;
   uint8_t info_page_ = 0, info_pages_ = 1;
 };
 

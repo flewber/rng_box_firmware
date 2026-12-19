@@ -60,6 +60,7 @@ void sanitize(Settings& s) {
   if (s.default_action == DefaultAction::BinaryCoinRetired) s.default_action = DefaultAction::Coin;
   if (s.default_action == DefaultAction::TwoDiceRetired) s.default_action = DefaultAction::Dice;
   if (s.developer > 1) s.developer = 0;
+  if (s.fire_firewall > 1) s.fire_firewall = 0;
   if (s.life_flip_idx >= sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])
     s.life_flip_idx = d.life_flip_idx;
 }

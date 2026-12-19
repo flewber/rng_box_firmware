@@ -12,4 +12,5 @@ const char* info(uint8_t i);             // info page text: the rule, how cells 
 void start(uint8_t i);                   // new random start
 bool frame(uint8_t i);                   // advance one panel update; false: nothing changed
 void render(uint8_t i, GFXcanvas1& c);   // draws on a white canvas
+bool has_settings(uint8_t i);            // true: the demo has its own settings page (gear)
 }  // namespace anim

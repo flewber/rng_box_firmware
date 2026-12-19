@@ -66,7 +66,8 @@ struct Settings {
   uint8_t ampm_mw;            // 0.9.18: width of the M (0 = same as ampm_w)
   uint8_t clock_battery;      // 0.9.23: 1 = battery icon on the clock face (Clock settings > Show battery); 0 = no
   uint8_t developer;          // 0.9.34 (D031, D035): 1 = developer mode on
-  uint8_t reserved2[5];      // room to grow (must stay zero)
+  uint8_t fire_firewall;      // 0.9.44: Forest fire settings > Firewall; 1 = on, 0 = off (default)
+  uint8_t reserved2[4];      // room to grow (must stay zero)
 };
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017
