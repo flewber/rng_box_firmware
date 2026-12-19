@@ -184,6 +184,7 @@ constexpr int CARVE_STEPS = 80, FLOOD_STEPS = 140;
 enum class MazePhase : uint8_t { Carve, Flood, Done };
 MazePhase phase;
 int sp, qh, qt;
+bool full_request = false;  // 0.9.47 (Alec): a full refresh before each new maze clears ghosting
 
 int unit(int mx, int my) { return (2 * my + 1) * UW + 2 * mx + 1; }
 
@@ -202,6 +203,7 @@ bool maze_frame() {
   if (phase == MazePhase::Done) {
     if (!hold_over()) return false;
     maze_start();
+    full_request = true;
     return true;
   }
   if (phase == MazePhase::Carve) {
@@ -397,6 +399,8 @@ const char* const INFO[COUNT] = {
 const char* title(uint8_t i) { return i < COUNT ? TITLES[i] : ""; }
 const char* caption(uint8_t i) { return i < 3 ? RULES[i].cap : i < COUNT ? CAPS[i - 3] : ""; }
 const char* info(uint8_t i) { return i < COUNT ? INFO[i] : ""; }
+
+bool take_full_request() { bool r = full_request; full_request = false; return r; }
 
 bool has_settings(uint8_t i) { return i == 5; }  // Forest fire: Firewall, Lightning
 

@@ -116,7 +116,8 @@ class SimMode : public Mode {
   }
 
   Refresh refresh_hint() override {
-    Refresh r = full_next_ ? Refresh::Full : Refresh::NoFull;
+    const bool asked = anim::take_full_request();  // always taken, so a stale request cannot linger
+    Refresh r = full_next_ || asked ? Refresh::Full : Refresh::NoFull;
     full_next_ = false;
     return r;
   }
