@@ -193,6 +193,9 @@ void gear(GFXcanvas1& c, bool selected) {
   // shape inset by the stroke in white, then the centre ring.
   const int16_t cx = c.width() - 30, cy = c.height() - 30;
   const float tip = 21.0f, body = 16.5f, hb = 4.6f, ht = 3.4f, t = 3.0f;
+  // 0.9.49 (Alec): an opaque square out to the screen's right and bottom edges, so nothing
+  // under the gear (a running simulation) shows through it
+  c.fillRect(cx - 29, cy - 29, c.width() - (cx - 29), c.height() - (cy - 29), WHITE);
   gear_shape(c, cx, cy, body, tip, hb, ht, BLACK);
   gear_shape(c, cx, cy, body - t, tip - t, hb - t * 0.8f, ht - t * 0.8f, WHITE);
   c.fillCircle(cx, cy, 9, BLACK);
@@ -205,7 +208,9 @@ void gear(GFXcanvas1& c, bool selected) {
 
 void info_icon(GFXcanvas1& c, bool selected, bool above_gear) {
   const int16_t cx = c.width() - 30, cy = c.height() - (above_gear ? 88 : 30);
-  c.fillRect(cx - 29, cy - 29, 58, above_gear ? 60 : 58, WHITE);  // above the gear: no gap to its square
+  // above the gear: no gap to its square; out to the right edge (0.9.49), and to the bottom edge
+  // when it sits alone in the corner
+  c.fillRect(cx - 29, cy - 29, c.width() - (cx - 29), above_gear ? 60 : c.height() - (cy - 29), WHITE);
   c.fillCircle(cx, cy, 20, BLACK);  // ring, 3 px like the gear's stroke
   c.fillCircle(cx, cy, 17, WHITE);
   c.fillCircle(cx, cy - 9, 3, BLACK);  // the dot of the i
