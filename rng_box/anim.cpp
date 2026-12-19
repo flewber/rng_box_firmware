@@ -291,11 +291,29 @@ void fire_strike() {
   }
 }
 
+// Loop fire (0.9.50, Alec 2026-12-18): one fire front that runs round the ring of forest the
+// firewall makes. Lightning hits the corridor left of the bracket (x 0-21), and a gap of bare
+// ground 3 rows deep right under the strike, across the whole corridor, stops the fire going
+// down: only the upward front lives. A lap is about 265 cells, ~133 updates at 2 cells per
+// update; burnt ground passes the ~59% percolation density again after ~75 to 90 updates
+// (90 regrowths per update in 7,500 cells), so the front comes back to fuel and goes round
+// again. If the fire ever dies out, a new run starts.
+void fire_loop_ignite() {
+  const int y = 28 + trng_uniform(8);  // rows 28-35: the gap (y+1 to y+3) stays beside the wall (rows 17-55)
+  const int x = 2 + trng_uniform(18);  // columns 2-19
+  for (int gy = y + 1; gy <= y + 3; gy++)
+    for (int gx = 0; gx < 22; gx++) st[gy * FW + gx] = 0;
+  st[(y - 1) * FW + x] = 1;  // a tree above the strike, so the front gets going
+  st[y * FW + x] = 2;
+}
+
 void fire_start() {
   for (int i = 0; i < FW * FH; i++) st[i] = trng_bits(2) != 0;  // 75% trees: dense enough for big fires
-  if (settings().fire_firewall) fire_walls();
+  const Settings& s = settings();
+  if (s.fire_firewall || s.fire_loop) fire_walls();
   fire_gen = 0;
-  fire_strike();
+  if (s.fire_loop) fire_loop_ignite();
+  else fire_strike();
 }
 
 void fire_spread() {
@@ -316,6 +334,15 @@ bool fire_frame() {
   for (int k = 0; k < 2; k++) {
     fire_spread();
     if (++fire_gen % every == 0) strike = true;
+  }
+  if (settings().fire_loop) {  // Loop fire: if the fire has died out, a new run
+    bool burning = false;
+    for (int i = 0; i < FW * FH && !burning; i++) burning = st[i] == 2;
+    if (!burning) {
+      fire_start();
+      full_request = true;
+      return true;
+    }
   }
   for (int k = 0; k < GROW_PER_FRAME; k++) {
     int i = trng_uniform(FW * FH);
@@ -392,7 +419,10 @@ const char* const INFO[COUNT] = {
     "- every 32 generations (gear: 8 to 256), lightning hits a random tree.\n\n"
     "Start: each cell is a tree with chance 3 in 4. Every place and chance comes from the "
     "hardware TRNG. It never ends.\n\n"
-    "Firewall (gear): grey firebreak lines where no tree grows, so fire cannot cross them.",
+    "Firewall (gear): grey firebreak lines where no tree grows, so fire cannot cross them.\n\n"
+    "Loop fire (gear): lightning hits left of the walls, with bare ground cleared under it, so a "
+    "single fire front runs round the walls. A lap takes longer than the forest takes to grow "
+    "back, so the fire can go round for ever. If it dies out, a new run starts.",
 };
 }  // namespace
 

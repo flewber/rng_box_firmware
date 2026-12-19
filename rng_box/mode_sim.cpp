@@ -57,6 +57,7 @@ class SimMode : public Mode {
         popup_ = false;
         row_ = 0;
         firewall_before_ = settings().fire_firewall;
+        loop_before_ = settings().fire_loop;
         lightning_before_ = settings().fire_lightning;
       }
       return true;
@@ -84,7 +85,8 @@ class SimMode : public Mode {
       static char rows[ROWS][40];
       snprintf(rows[0], 40, "Firewall: %s", s.fire_firewall ? "on" : "off");
       snprintf(rows[1], 40, "Lightning: every %u gens", fire_lightning_gens(s.fire_lightning));
-      const char* items[ROWS] = {rows[0], rows[1]};
+      snprintf(rows[2], 40, "Loop fire: %s", s.fire_loop ? "on" : "off");
+      const char* items[ROWS] = {rows[0], rows[1], rows[2]};
       draw::title(c, "Forest fire settings");
       draw::menu(c, items, ROWS, row_, 50);
       draw::text_centered(c, "click: change   Back: return", 296, draw::FONT_SMALL);
@@ -138,11 +140,12 @@ class SimMode : public Mode {
     Serial.printf("[sim] %s (start took %lu ms of TRNG)\n", anim::title(sel_), (unsigned long)(millis() - t0));
   }
 
-  // Forest fire settings page (0.9.44, 0.9.45): row 0 Firewall (click toggles), row 1
+  // Forest fire settings page (0.9.44, 0.9.45, 0.9.50): row 2 Loop fire (click toggles; on
+  // turns Firewall on, Firewall off turns it off), row 0 Firewall (click toggles), row 1
   // Lightning (click opens a pop-up of 8 to 256 generations: turn moves, click chooses,
   // Back closes). Back from the page saves; a Firewall change starts a new run (the walls
   // are laid at the start), a Lightning change applies to the run on screen.
-  static constexpr uint8_t ROWS = 2;
+  static constexpr uint8_t ROWS = 3;
   static constexpr int N_LIGHTNING = FIRE_LIGHTNING_MAX - FIRE_LIGHTNING_MIN + 1;
 
   bool settings_event(Event e, bool turn) {
@@ -164,12 +167,21 @@ class SimMode : public Mode {
       int v = row_ + d;
       if (v >= 0 && v < ROWS) row_ = v;
     } else if (e == Event::Click) {
-      if (row_ == 0) s.fire_firewall ^= 1;
-      else { popup_ = true; pop_sel_ = s.fire_lightning - FIRE_LIGHTNING_MIN; }
+      if (row_ == 0) {
+        s.fire_firewall ^= 1;
+        if (!s.fire_firewall) s.fire_loop = 0;  // no ring without the walls
+      } else if (row_ == 2) {
+        s.fire_loop ^= 1;
+        if (s.fire_loop) s.fire_firewall = 1;
+      } else {
+        popup_ = true;
+        pop_sel_ = s.fire_lightning - FIRE_LIGHTNING_MIN;
+      }
     } else if (e == Event::Back) {
       settings_page_ = false;
-      if (s.fire_firewall != firewall_before_ || s.fire_lightning != lightning_before_) settings_save();
-      if (s.fire_firewall != firewall_before_) start();
+      const bool layout = s.fire_firewall != firewall_before_ || s.fire_loop != loop_before_;
+      if (layout || s.fire_lightning != lightning_before_) settings_save();
+      if (layout) start();  // walls and the loop's start are laid at the start of a run
       else full_next_ = true;
     }
     return true;  // Action does nothing on the settings page
@@ -178,7 +190,7 @@ class SimMode : public Mode {
   uint8_t sel_ = 0;
   uint32_t hold_until_ = 0, caption_until_ = 0, icon_until_ = 0;
   bool full_next_ = true, info_ = false, settings_page_ = false, info_focus_ = true;
-  uint8_t firewall_before_ = 0, row_ = 0;
+  uint8_t firewall_before_ = 0, loop_before_ = 0, row_ = 0;
   int8_t lightning_before_ = 0;
   bool popup_ = false;
   int pop_sel_ = 0;
