@@ -2,11 +2,79 @@
 #include <SPI.h>
 #include <GxEPD2_BW.h>
 #include "config.h"
+#include <Fonts/FreeSansBold12pt7b.h>
 
 namespace {
 constexpr int W = cfg::SCREEN_W, H = cfg::SCREEN_H;
+
+// T036 (bench): the panel's 4-grey full refresh. Command sequence and waveform table from
+// ZinggJM/GxEPD2_4G (GPL-3.0, same author and licence as GxEPD2), GxEPD2_420_GDEY042T81
+// _Init_4G() and _Update_4G(). It uses update 0xCF with this table, not the 0xF7 that
+// hangs (T001). Pixel level from the two RAM planes (bit in 0x24, bit in 0x26):
+// white 0 0, light grey 1 0, dark grey 0 1, black 1 1.
+const uint8_t LUT_4G[] = {
+    0x01, 0x0A, 0x1B, 0x0F, 0x03, 0x01, 0x01, 0x05, 0x0A, 0x01, 0x0A, 0x01, 0x01, 0x01,
+    0x05, 0x08, 0x03, 0x02, 0x04, 0x01, 0x01, 0x01, 0x04, 0x04, 0x02, 0x00, 0x01, 0x01,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01,
+    0x01, 0x0A, 0x1B, 0x0F, 0x03, 0x01, 0x01, 0x05, 0x4A, 0x01, 0x8A, 0x01, 0x01, 0x01,
+    0x05, 0x48, 0x03, 0x82, 0x84, 0x01, 0x01, 0x01, 0x84, 0x84, 0x82, 0x00, 0x01, 0x01,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01,
+    0x01, 0x0A, 0x1B, 0x8F, 0x03, 0x01, 0x01, 0x05, 0x4A, 0x01, 0x8A, 0x01, 0x01, 0x01,
+    0x05, 0x48, 0x83, 0x82, 0x04, 0x01, 0x01, 0x01, 0x04, 0x04, 0x02, 0x00, 0x01, 0x01,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01,
+    0x01, 0x8A, 0x1B, 0x8F, 0x03, 0x01, 0x01, 0x05, 0x4A, 0x01, 0x8A, 0x01, 0x01, 0x01,
+    0x05, 0x48, 0x83, 0x02, 0x04, 0x01, 0x01, 0x01, 0x04, 0x04, 0x02, 0x00, 0x01, 0x01,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01,
+    0x01, 0x8A, 0x9B, 0x8F, 0x03, 0x01, 0x01, 0x05, 0x4A, 0x01, 0x8A, 0x01, 0x01, 0x01,
+    0x05, 0x48, 0x03, 0x42, 0x04, 0x01, 0x01, 0x01, 0x04, 0x04, 0x42, 0x00, 0x01, 0x01,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x02, 0x00, 0x00, 0x07, 0x17, 0x41, 0xA8, 0x32, 0x30,
+};
+static_assert(sizeof LUT_4G == 233, "4-grey table: 227 waveform bytes + 6 voltages");
+
 // Driver class only: frames live in our own canvases, so no GxEPD2_BW page buffer.
-GxEPD2_420_GDEY042T81 epd(cfg::PIN_EPD_CS, cfg::PIN_EPD_DC, cfg::PIN_EPD_RST, cfg::PIN_EPD_BUSY);
+// Subclassed for the 4-grey refresh, which needs the driver's protected SPI helpers.
+class Epd : public GxEPD2_420_GDEY042T81 {
+ public:
+  using GxEPD2_420_GDEY042T81::GxEPD2_420_GDEY042T81;
+  // One 4-grey full refresh of whole-screen planes (raw panel order, 15,000 bytes each).
+  void grey_frame(const uint8_t* p24, const uint8_t* p26) {
+    if (_hibernating) _reset();
+    delay(10);
+    _writeCommand(0x12);  // SWRESET
+    delay(10);
+    _writeCommand(0x0C);  // soft start
+    _writeData(0x8B); _writeData(0x9C); _writeData(0xA4); _writeData(0x0F);
+    _writeCommand(0x21); _writeData(0x00); _writeData(0x00);
+    _writeCommand(0x3C); _writeData(0x03);  // border
+    ram_area();
+    _writeCommand(0x32); _writeData(LUT_4G, 227);
+    _writeCommand(0x3F); _writeData(LUT_4G[227]);
+    _writeCommand(0x03); _writeData(LUT_4G[228]);  // VGH
+    _writeCommand(0x04); _writeData(LUT_4G[229]); _writeData(LUT_4G[230]); _writeData(LUT_4G[231]);  // VSH1 VSH2 VSL
+    _writeCommand(0x2C); _writeData(LUT_4G[232]);  // VCOM
+    _writeCommand(0x24); _writeData(p24, W * H / 8);
+    ram_area();
+    _writeCommand(0x26); _writeData(p26, W * H / 8);
+    _writeCommand(0x21); _writeData(0x88); _writeData(0x00);  // both planes inverted
+    _writeCommand(0x22); _writeData(0xCF);
+    _writeCommand(0x20);
+    _waitWhileBusy("grey", 5500);
+    _power_is_on = false;
+    _init_display_done = false;  // the next normal update starts from a reset
+  }
+
+ private:
+  void ram_area() {
+    _writeCommand(0x11); _writeData(0x03);
+    _writeCommand(0x44); _writeData(0); _writeData((W - 1) / 8);
+    _writeCommand(0x45); _writeData(0); _writeData(0); _writeData((H - 1) % 256); _writeData((H - 1) / 256);
+    _writeCommand(0x4E); _writeData(0);
+    _writeCommand(0x4F); _writeData(0); _writeData(0);
+  }
+};
+Epd epd(cfg::PIN_EPD_CS, cfg::PIN_EPD_DC, cfg::PIN_EPD_RST, cfg::PIN_EPD_BUSY);
 GFXcanvas1 next_frame(W, H), shown_frame(W, H);
 // Grey mask (0.9.45): black where draw::grey() drew on next_frame since the last present.
 GFXcanvas1 grey_mask(W, H);
@@ -80,4 +148,54 @@ bool display_present(Refresh hint) {
   const bool r = present(hint);
   grey_mask.fillScreen(1);  // the next frame marks its own grey
   return r;
+}
+
+// T036 bench: 4-grey test frame. Four bands (white, light grey, dark grey, black) with
+// their names in a contrasting level, and on the right a strip of the 1-bit 50%
+// checkerboard used today, for comparison. Afterwards the "shown" frame is the frame
+// rounded to black and white (light -> white, dark -> black), so the next normal update
+// is a partial over the grey picture (step 2: do untouched grey pixels keep their grey?).
+uint32_t display_grey_test() {
+  static const char* const NAMES[4] = {"white", "light grey", "dark grey", "black"};
+  GFXcanvas1& t = next_frame;  // labels, drawn with the usual rotation
+  t.fillScreen(1);
+  t.setTextColor(0);
+  t.setFont(&FreeSansBold12pt7b);
+  for (int b = 0; b < 4; b++) {
+    t.setCursor(12, b * 75 + 46);
+    t.print(NAMES[b]);
+  }
+  uint8_t* p24 = shown_frame.getBuffer();
+  uint8_t* p26 = grey_mask.getBuffer();
+  const uint8_t* tb = t.getBuffer();
+  const int row = W / 8;
+  for (int ry = 0; ry < H; ry++)
+    for (int rb = 0; rb < row; rb++) {
+      uint8_t a = 0, c = 0;
+      for (int k = 0; k < 8; k++) {
+        const int rx = rb * 8 + k;
+        const int sx = W - 1 - rx, sy = H - 1 - ry;  // rotation 2: screen = raw turned 180
+        const int band = sy / 75;
+        const bool text = !(tb[ry * row + rb] & (0x80 >> k));
+        int level = band;
+        if (sx >= 300) level = ((sx + sy) & 1) ? 3 : 0;   // checkerboard strip
+        else if (text) level = band < 2 ? 3 : 0;          // labels: black on light, white on dark
+        a = a << 1 | (level == 1 || level == 3);
+        c = c << 1 | (level >= 2);
+      }
+      p24[ry * row + rb] = a;
+      p26[ry * row + rb] = c;
+    }
+  const uint32_t t0 = millis();
+  epd.grey_frame(p24, p26);
+  const uint32_t ms = millis() - t0;
+  epd.hibernate();
+  // shown = the black-and-white rounding: black where the 0x26 bit (dark or black) is set
+  uint8_t* sf = shown_frame.getBuffer();
+  for (int i = 0; i < W * H / 8; i++) sf[i] = (uint8_t)~p26[i];
+  memcpy(next_frame.getBuffer(), sf, W * H / 8);
+  grey_mask.fillScreen(1);
+  shown_valid = true;
+  partials_since_full = 0;
+  return ms;
 }

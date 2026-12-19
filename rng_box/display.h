@@ -28,6 +28,8 @@ void display_set_shown_valid(bool valid);
 // Sends display_canvas() to the panel. Returns true if a full refresh was used.
 // Skips the update entirely if the frame equals what is already shown.
 bool display_present(Refresh hint);
+// T036 bench: draw the 4-grey test frame (4-grey full refresh); returns its time in ms.
+uint32_t display_grey_test();
 // True when the next Auto update would be a full refresh (UI partial limit reached). An
 // animation uses it to follow its last (partial) frame with a full refresh of that frame.
 bool display_full_due();

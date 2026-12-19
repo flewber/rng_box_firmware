@@ -597,6 +597,9 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //   D           50,000 dice rolls (current number of dice) for statistics, tools/dice_stats.py
 //   P           print raw button levels on every change for 20 s (wiring check)
 //   Y / y       show "18:88" / "8:88" on the clock face until the next redraw (spacing check)
+//   G           T036: 4-grey test frame (bands, names, checkerboard strip); prints its time
+//   H           T036: a partial update on top (a black box in the middle) to see whether
+//               grey pixels the partial does not touch keep their grey
 //   U           bench preview of locked demo mode: unlock level 0, developer mode stays on
 // All of them work only with developer mode on (D031); otherwise input is read and dropped.
 static Event serial_debug() {
@@ -607,6 +610,20 @@ static Event serial_debug() {
   while (Serial.available()) {
     char ch = Serial.read();
     switch (ch) {
+      case 'G': {
+        const uint32_t ms = display_grey_test();
+        Serial.printf("[grey] 4-grey refresh %lu ms\n", (unsigned long)ms);
+        break;
+      }
+      case 'H': {
+        GFXcanvas1& c = display_canvas();
+        memcpy(c.getBuffer(), display_shown_canvas().getBuffer(), 400 * 300 / 8);
+        c.fillRect(110, 110, 180, 80, draw::BLACK);
+        const uint32_t t0 = millis();
+        display_present(Refresh::NoFull);
+        Serial.printf("[grey] partial on top %lu ms\n", (unsigned long)(millis() - t0));
+        break;
+      }
       case 'U':
         settings().unlocked_mask = 0;
         settings_save();
