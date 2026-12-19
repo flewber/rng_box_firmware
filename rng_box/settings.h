@@ -69,7 +69,8 @@ struct Settings {
   uint8_t fire_firewall;      // 0.9.44: Forest fire settings > Firewall; 1 = on, 0 = off (default)
   int8_t fire_lightning;      // 0.9.45: Forest fire lightning every FIRE_LIGHTNING_BASE << n generations,
                               // n -2..3 (8 to 256); 0 = 32 (default; older settings read 0)
-  uint8_t fire_loop;          // 0.9.50: Forest fire settings > Loop fire; 1 = on (implies Firewall), 0 = off
+  uint8_t fire_loop;          // 0.9.50/0.9.51: Forest fire settings > Induce loop fire; 1 = true (forces Firewall
+                              // on and Lightning off, only the first strike), 0 = false
   uint8_t reserved2[2];      // room to grow (must stay zero)
 };
 

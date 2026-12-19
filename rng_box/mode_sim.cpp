@@ -83,12 +83,15 @@ class SimMode : public Mode {
     if (settings_page_) {
       const Settings& s = settings();
       static char rows[ROWS][40];
-      snprintf(rows[0], 40, "Firewall: %s", s.fire_firewall ? "on" : "off");
-      snprintf(rows[1], 40, "Lightning: every %u gens", fire_lightning_gens(s.fire_lightning));
-      snprintf(rows[2], 40, "Loop fire: %s", s.fire_loop ? "on" : "off");
+      snprintf(rows[R_LOOP], 40, "Induce loop fire: %s", s.fire_loop ? "true" : "false");
+      snprintf(rows[R_FIREWALL], 40, "Firewall: %s", s.fire_firewall || s.fire_loop ? "on" : "off");
+      if (s.fire_loop) snprintf(rows[R_LIGHTNING], 40, "Lightning: off");
+      else snprintf(rows[R_LIGHTNING], 40, "Lightning: every %u gens", fire_lightning_gens(s.fire_lightning));
       const char* items[ROWS] = {rows[0], rows[1], rows[2]};
       draw::title(c, "Forest fire settings");
       draw::menu(c, items, ROWS, row_, 50);
+      if (s.fire_loop)
+        draw::text_centered(c, "(both set by Induce loop fire)", 170, draw::FONT_TINY);
       draw::text_centered(c, "click: change   Back: return", 296, draw::FONT_SMALL);
       if (popup_) {
         static char names[N_LIGHTNING][16];
@@ -140,12 +143,13 @@ class SimMode : public Mode {
     Serial.printf("[sim] %s (start took %lu ms of TRNG)\n", anim::title(sel_), (unsigned long)(millis() - t0));
   }
 
-  // Forest fire settings page (0.9.44, 0.9.45, 0.9.50): row 2 Loop fire (click toggles; on
-  // turns Firewall on, Firewall off turns it off), row 0 Firewall (click toggles), row 1
+  // Forest fire settings page (0.9.44, 0.9.45, 0.9.51): row 0 Induce loop fire (click toggles;
+  // true shows Firewall on and Lightning off and keeps the cursor on row 0, the stored Firewall
+  // and Lightning values are kept for when it is false), row 1 Firewall (click toggles), row 2
   // Lightning (click opens a pop-up of 8 to 256 generations: turn moves, click chooses,
   // Back closes). Back from the page saves; a Firewall change starts a new run (the walls
   // are laid at the start), a Lightning change applies to the run on screen.
-  static constexpr uint8_t ROWS = 3;
+  static constexpr uint8_t ROWS = 3, R_LOOP = 0, R_FIREWALL = 1, R_LIGHTNING = 2;
   static constexpr int N_LIGHTNING = FIRE_LIGHTNING_MAX - FIRE_LIGHTNING_MIN + 1;
 
   bool settings_event(Event e, bool turn) {
@@ -165,14 +169,12 @@ class SimMode : public Mode {
     }
     if (turn) {
       int v = row_ + d;
-      if (v >= 0 && v < ROWS) row_ = v;
+      if (v >= 0 && v < (s.fire_loop ? 1 : ROWS)) row_ = v;  // loop: the other rows are set by it
     } else if (e == Event::Click) {
-      if (row_ == 0) {
-        s.fire_firewall ^= 1;
-        if (!s.fire_firewall) s.fire_loop = 0;  // no ring without the walls
-      } else if (row_ == 2) {
+      if (row_ == R_LOOP) {
         s.fire_loop ^= 1;
-        if (s.fire_loop) s.fire_firewall = 1;
+      } else if (row_ == R_FIREWALL) {
+        s.fire_firewall ^= 1;
       } else {
         popup_ = true;
         pop_sel_ = s.fire_lightning - FIRE_LIGHTNING_MIN;

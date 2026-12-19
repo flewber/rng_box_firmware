@@ -291,7 +291,8 @@ void fire_strike() {
   }
 }
 
-// Loop fire (0.9.50, Alec 2026-12-18): one fire front that runs round the ring of forest the
+// Induce loop fire (0.9.50, 0.9.51: Firewall forced on, no lightning after the first strike;
+// Alec 2026-12-18): one fire front that runs round the ring of forest the
 // firewall makes. Lightning hits the corridor left of the bracket (x 0-21), and a gap of bare
 // ground 3 rows deep right under the strike, across the whole corridor, stops the fire going
 // down: only the upward front lives. A lap is about 265 cells, ~133 updates at 2 cells per
@@ -348,7 +349,7 @@ bool fire_frame() {
     int i = trng_uniform(FW * FH);
     if (st[i] == 0) st[i] = 1;
   }
-  if (strike) fire_strike();
+  if (strike && !settings().fire_loop) fire_strike();  // Induce loop fire: only the first strike
   return true;
 }
 
@@ -420,9 +421,10 @@ const char* const INFO[COUNT] = {
     "Start: each cell is a tree with chance 3 in 4. Every place and chance comes from the "
     "hardware TRNG. It never ends.\n\n"
     "Firewall (gear): grey firebreak lines where no tree grows, so fire cannot cross them.\n\n"
-    "Loop fire (gear): lightning hits left of the walls, with bare ground cleared under it, so a "
-    "single fire front runs round the walls. A lap takes longer than the forest takes to grow "
-    "back, so the fire can go round for ever. If it dies out, a new run starts.",
+    "Induce loop fire (gear): the walls are on and lightning strikes once, left of the walls, with "
+    "bare ground cleared under it, so a single fire front runs round the walls. A lap takes "
+    "longer than the forest takes to grow back, so the fire can go round for ever. If it dies "
+    "out, a new run starts.",
 };
 }  // namespace
 

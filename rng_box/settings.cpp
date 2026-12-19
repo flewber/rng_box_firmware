@@ -62,7 +62,6 @@ void sanitize(Settings& s) {
   if (s.developer > 1) s.developer = 0;
   if (s.fire_firewall > 1) s.fire_firewall = 0;
   if (s.fire_loop > 1) s.fire_loop = 0;
-  if (s.fire_loop) s.fire_firewall = 1;  // the loop runs round the firewall
   if (s.fire_lightning < FIRE_LIGHTNING_MIN || s.fire_lightning > FIRE_LIGHTNING_MAX) s.fire_lightning = 0;
   if (s.life_flip_idx >= sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])
     s.life_flip_idx = d.life_flip_idx;
