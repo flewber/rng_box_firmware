@@ -104,6 +104,27 @@ bool rtc_set_minute_alarm(bool enabled) {
   return wr(REG_A2, a2, 3) && wr(REG_CTRL, &ctrl, 1);
 }
 
+constexpr uint32_t MARK_MASK = 0x1FFFFF;  // 21 bits of seconds: wraps every ~24 days
+
+bool rtc_mark_switch_off() {
+  int64_t t;
+  if (!rtc_read_unix(t)) return false;
+  uint32_t v = (uint32_t)t & MARK_MASK;
+  if (v == 0) v = 1;  // 0 means no mark
+  const uint8_t a2[3] = {(uint8_t)(0x80 | (v & 0x7F)), (uint8_t)(0x80 | ((v >> 7) & 0x7F)),
+                         (uint8_t)(0x80 | ((v >> 14) & 0x7F))};
+  return wr(REG_A2, a2, 3);
+}
+
+int32_t rtc_since_switch_off() {
+  uint8_t a2[3];
+  int64_t t;
+  if (!rd(REG_A2, a2, 3) || !rtc_read_unix(t)) return -1;
+  const uint32_t v = (a2[0] & 0x7Fu) | (uint32_t)(a2[1] & 0x7F) << 7 | (uint32_t)(a2[2] & 0x7F) << 14;
+  if (v == 0) return -1;
+  return (int32_t)(((uint32_t)t - v) & MARK_MASK);
+}
+
 bool rtc_scratch_read(uint32_t& v) {
   uint8_t b[4];
   if (!rd(REG_A1, b, 4)) return false;

@@ -25,13 +25,16 @@ void setup() {
   bool alarm = rtc_ok && rtc_alarm2_fired();
   uint8_t held = input_held_at_boot();
   bool usb = power_usb_present();
-  // 2. Spurious boot: no button, no alarm, no USB. On battery that is the rail coming back
-  //    during a switch-off (regulator brownout, latch test REBOOT), or the battery being
-  //    connected. Do not take HOLD: let the latch finish switching off. Exception: the
-  //    power sink in the expansion slot (battery test rig, T026), where a brownout must
-  //    not end the run. If the rail is still up after 5 s (no latch, or GATE held low by
-  //    something else), boot normally.
-  if (!held && !alarm && !usb && !(!rtc_ok && battery_resume_at_boot())) {
+  // 2. No button, no alarm, no USB (0.9.52, T037). If the box marked a switch-off in the
+  //    RTC within the last few seconds, this is the rail coming back during that switch-off
+  //    (latch test REBOOT): do not take HOLD, let the latch finish. Otherwise it is a tap
+  //    too quick to see, the battery being connected or the SHIM button: wake normally
+  //    (until 0.9.51 every such boot was refused, which lost quick taps). Exception: the
+  //    power sink (battery test rig, T026) always boots. If the rail is still up after
+  //    5 s (no latch, or GATE held low by something else), boot normally.
+  int32_t since_off = rtc_ok ? rtc_since_switch_off() : -1;
+  if (!held && !alarm && !usb && !(!rtc_ok && battery_resume_at_boot()) &&
+      since_off >= 0 && since_off <= cfg::LATCH_REBOOT_WINDOW_S) {
     uint32_t t0 = millis();
     while (millis() - t0 < 5000) delay(10);
   }
@@ -47,9 +50,9 @@ void setup() {
   settings_load();  // reads flash only
   display_begin();
   fault_install_trng_handler();
-  Serial.printf("rng_box %s: wake %u, buttons 0x%X, alarm %d, rtc %d, tag 0x%08lX, HOLD at %lu us\n",
+  Serial.printf("rng_box %s: wake %u, buttons 0x%X, alarm %d, rtc %d, tag 0x%08lX, HOLD at %lu us, %ld s since switch-off\n",
                 cfg::FW_VERSION, (unsigned)wake, held, alarm, rtc_ok, (unsigned long)tag,
-                (unsigned long)power_hold_us());
+                (unsigned long)power_hold_us(), (long)since_off);
   Serial.printf("rng_box: user access level %u (D037: 0 developer, 1 unlocked, 4 locked demo)\n", unlock::access_level());
   ui_boot(wake, tag, rtc_ok);
 }

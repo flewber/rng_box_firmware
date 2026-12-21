@@ -227,6 +227,7 @@ class LatchMode : public Mode {
     save();
     if (rtc) {
       rtc_set_minute_alarm(kind_ == K_ALARM);
+      rtc_mark_switch_off();    // after the alarm write, which clears the mark (0.9.52)
       rtc_clear_alarm_flags();  // SQW must be released or the latch stays on
     }
     Serial.printf("[latch] %s test: HOLD low\n", KIND_NAME[kind_]);

@@ -3,6 +3,30 @@
 #include <pico/time.h>
 #include "config.h"
 #include "settings.h"
+#include <hardware/gpio.h>
+
+// 0.9.52 (T037): sample the buttons in a constructor, before the Arduino core starts up
+// and long before setup(). A quick tap was often released by the time setup() looked, so
+// the wake was lost. A button seen here also takes HOLD at once. Same method as T004's
+// latch_test, which caught very quick taps.
+static uint8_t early_held = 0;
+__attribute__((constructor(101))) static void early_wake_sample() {
+  const uint8_t pins[3] = {(uint8_t)cfg::PIN_ENC_SW, (uint8_t)cfg::PIN_ACTION, (uint8_t)cfg::PIN_BACK};
+  const uint8_t masks[3] = {BTN_DIAL, BTN_ACTION, BTN_BACK};
+  for (uint8_t p : pins) {
+    gpio_init(p);
+    gpio_set_dir(p, GPIO_IN);
+    gpio_pull_up(p);
+  }
+  busy_wait_us(20);  // let the internal pull-ups settle
+  for (int i = 0; i < 3; i++)
+    if (!gpio_get(pins[i])) early_held |= masks[i];
+  if (early_held) {
+    gpio_init(cfg::PIN_HOLD);
+    gpio_set_dir(cfg::PIN_HOLD, GPIO_OUT);
+    gpio_put(cfg::PIN_HOLD, 1);
+  }
+}
 
 // 0.6.0: the buttons and the dial are serviced from a 2 ms repeating timer interrupt, not
 // from ui_loop. ui_loop blocks for about 0.6 s per e-paper refresh (plus the Life
@@ -108,6 +132,7 @@ void input_begin() {
     b.t_raw = b.t_down = now;
     if (b.down) held_at_boot |= b.mask;
   }
+  held_at_boot |= early_held;  // a tap already released by now still counts as the wake
   enc_state = (digitalRead(cfg::PIN_ENC_A) << 1) | digitalRead(cfg::PIN_ENC_B);
   attachInterrupt(digitalPinToInterrupt(cfg::PIN_ENC_A), enc_isr, CHANGE);
   attachInterrupt(digitalPinToInterrupt(cfg::PIN_ENC_B), enc_isr, CHANGE);

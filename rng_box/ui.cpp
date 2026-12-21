@@ -138,6 +138,7 @@ void sleep_now(bool minute_alarm) {
   if (rtc_ok) {
     rtc_scratch_write(panel_tag);
     rtc_set_minute_alarm(minute_alarm);
+    rtc_mark_switch_off();    // after the alarm write, which clears the mark (0.9.52)
     rtc_clear_alarm_flags();  // SQW must be released or the latch stays on
   }
   power_release();  // returns only if still powered

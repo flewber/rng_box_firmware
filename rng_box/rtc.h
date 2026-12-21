@@ -20,3 +20,14 @@ bool rtc_set_minute_alarm(bool enabled);
 // register map), but confirm before relying on it.
 bool rtc_scratch_read(uint32_t& v);
 bool rtc_scratch_write(uint32_t v);
+
+// Switch-off marker (0.9.52, T037). Alarm 2 fires every minute because its three mask bits
+// (bit 7 of 0x0B to 0x0D) are set; the other 21 bits are then ignored by the alarm and
+// serve as storage. Right before HOLD drops, the firmware stores the time there. A boot
+// with no visible wake source within LATCH_REBOOT_WINDOW_S of that time is the board
+// rebooting during its own switch-off, so it must not take HOLD; any other such boot is a
+// tap too quick to see, and wakes the box. Call after rtc_set_minute_alarm(), which
+// clears the marker.
+bool rtc_mark_switch_off();
+// Seconds since the last switch-off mark, or -1 if there is none or the RTC is unreadable.
+int32_t rtc_since_switch_off();

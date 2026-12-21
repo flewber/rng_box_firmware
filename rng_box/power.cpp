@@ -4,6 +4,7 @@
 static uint32_t hold_us = 0;
 
 void power_hold() {
+  digitalWrite(cfg::PIN_HOLD, HIGH);  // level first: the early sample may already hold it
   pinMode(cfg::PIN_HOLD, OUTPUT);
   digitalWrite(cfg::PIN_HOLD, HIGH);
   hold_us = micros();
