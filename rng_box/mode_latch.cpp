@@ -28,6 +28,7 @@ namespace {
 constexpr const char* PATH = "/latch_test.bin";
 constexpr uint32_t MAGIC = 0x1A7C4E52;
 constexpr int64_t REBOOT_S = 15;
+uint32_t early_us_last = 0;  // T037 diagnostics, this boot only
 constexpr uint32_t NEXT_MS = 5000;  // Run all: pause between tests
 constexpr uint8_t HIST = 4;
 
@@ -184,7 +185,7 @@ class LatchMode : public Mode {
       y += 22;
     }
     if (g_st.n && g_st.hist[0].outcome != O_STAYED_ON) {
-      snprintf(b, sizeof b, "HOLD %u us, VSYS %.2fV", g_st.hist[0].hold_us, g_st.hist[0].vsys_mv / 1000.0f);
+      snprintf(b, sizeof b, "HOLD %u, early %uus b%X", g_st.hist[0].hold_us, (unsigned)early_us_last, g_st.hist[0].pad);
       draw::text_at(c, b, 14, y, draw::FONT_SMALL);
     }
     if (counting_) {
@@ -275,7 +276,8 @@ bool latch_test_boot(WakeSource w, bool rtc_ok) {
   else if (w == WakeSource::PowerOn) o = (off >= 0 && off < REBOOT_S) ? O_REBOOT : O_NO_BTN;
   else o = O_WRONG_WAKE;
   uint32_t h = power_hold_us();
-  Result r{kind, (uint8_t)o, (uint8_t)w, 0, off, (uint16_t)(h > 65535 ? 65535 : h), g_st.vsys_off};
+  Result r{kind, (uint8_t)o, (uint8_t)w, input_early_held(), off, (uint16_t)(h > 65535 ? 65535 : h), g_st.vsys_off};
+  early_us_last = input_early_us();
   g_st.pending = K_NONE;
   push(r);
   save();

@@ -14,7 +14,9 @@ enum class WakeSource : uint8_t { PowerOn, Alarm, Dial, Action, Back };
 constexpr uint8_t BTN_DIAL = 1, BTN_ACTION = 2, BTN_BACK = 4;
 
 void input_begin();             // pull-ups, decoder; records buttons already held
-uint8_t input_held_at_boot();   // BTN_* mask sampled in input_begin()
+uint8_t input_held_at_boot();
+uint8_t input_early_held();   // buttons seen by the early constructor sample (T037)
+uint32_t input_early_us();    // when that sample ran, us since boot (0: never)   // BTN_* mask sampled in input_begin()
 uint8_t input_raw_buttons();    // BTN_* mask right now, no debounce
 WakeSource input_wake_from(uint8_t buttons);  // priority Action, Dial, Back
 // A press that woke the board is consumed by the wake itself: ignore the buttons that

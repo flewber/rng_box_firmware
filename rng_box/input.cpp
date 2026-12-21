@@ -10,6 +10,8 @@
 // the wake was lost. A button seen here also takes HOLD at once. Same method as T004's
 // latch_test, which caught very quick taps.
 static uint8_t early_held = 0;
+static uint8_t early_raw = 0xFF;      // diagnostics (T037): pin levels at the sample, bit i = pins[i]
+static uint32_t early_us = 0;         // time of the sample, us since boot (0: never ran)
 __attribute__((constructor(101))) static void early_wake_sample() {
   const uint8_t pins[3] = {(uint8_t)cfg::PIN_ENC_SW, (uint8_t)cfg::PIN_ACTION, (uint8_t)cfg::PIN_BACK};
   const uint8_t masks[3] = {BTN_DIAL, BTN_ACTION, BTN_BACK};
@@ -19,8 +21,12 @@ __attribute__((constructor(101))) static void early_wake_sample() {
     gpio_pull_up(p);
   }
   busy_wait_us(20);  // let the internal pull-ups settle
-  for (int i = 0; i < 3; i++)
-    if (!gpio_get(pins[i])) early_held |= masks[i];
+  early_us = time_us_32();
+  early_raw = 0;
+  for (int i = 0; i < 3; i++) {
+    if (gpio_get(pins[i])) early_raw |= 1 << i;
+    else early_held |= masks[i];
+  }
   if (early_held) {
     gpio_init(cfg::PIN_HOLD);
     gpio_set_dir(cfg::PIN_HOLD, GPIO_OUT);
@@ -140,6 +146,8 @@ void input_begin() {
 }
 
 uint8_t input_held_at_boot() { return held_at_boot; }
+uint8_t input_early_held() { return early_held; }
+uint32_t input_early_us() { return early_us; }
 
 uint8_t input_raw_buttons() {
   uint8_t m = 0;
