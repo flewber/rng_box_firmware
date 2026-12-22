@@ -79,6 +79,8 @@ uint8_t home_sel = 0, rng_sel = 0, set_sel = 0, sim_sel = 0;
 bool dirty = true;
 bool picker_open = false;  // Settings > Action pop-up list
 uint8_t picker_sel = 0;
+bool after_open = false;   // Settings > Standby after pop-up list (D048)
+uint8_t after_sel = 0;
 Refresh pending_hint = Refresh::Auto;
 uint32_t last_input_ms = 0, last_alarm_poll_ms = 0;
 uint32_t panel_tag = 0;
@@ -173,6 +175,7 @@ void leave_current() {
 
 void enter_standby() {
   picker_open = false;
+  after_open = false;
   leave_current();
   screen = Screen::Home;  // where the next button wake lands
   home_sel = 0;
@@ -195,6 +198,7 @@ void enter_standby() {
 // D015 storage: all-white screen, no alarm, power off.
 void enter_storage() {
   picker_open = false;
+  after_open = false;
   leave_current();
   screen = Screen::Home;
   home_sel = 0;
@@ -209,6 +213,7 @@ void enter_storage() {
 
 void go(Screen s) {
   picker_open = false;
+  after_open = false;
   leave_current();
   screen = s;
   dirty = true;
@@ -312,6 +317,31 @@ void render_picker(GFXcanvas1& c) {
   draw::popup(c, items, n, picker_sel, pick_index(settings()));
 }
 
+// Settings > Standby after (D048): pop-up in menu order 1 .. 32 min. Row i is minutes
+// STANDBY_AFTER_MIN[i]; the stored code is shifted so 0 = 2 min (settings.h).
+uint8_t after_row(uint8_t code) { return (code + 1) % STANDBY_AFTER_COUNT; }
+uint8_t after_code(uint8_t row) { return (row + STANDBY_AFTER_COUNT - 1) % STANDBY_AFTER_COUNT; }
+
+void render_after(GFXcanvas1& c) {
+  static char names[STANDBY_AFTER_COUNT][12];
+  const char* items[STANDBY_AFTER_COUNT];
+  for (uint8_t i = 0; i < STANDBY_AFTER_COUNT; i++) {
+    snprintf(names[i], sizeof names[i], "%u min", STANDBY_AFTER_MIN[i]);
+    items[i] = names[i];
+  }
+  draw::popup(c, items, STANDBY_AFTER_COUNT, after_sel, after_row(settings().standby_after));
+}
+
+bool after_event(Event e) {
+  if (!after_open) return false;
+  if (e == Event::TurnCW && after_sel + 1 < STANDBY_AFTER_COUNT) after_sel++;
+  else if (e == Event::TurnCCW && after_sel > 0) after_sel--;
+  else if (e == Event::Click) { settings().standby_after = after_code(after_sel); after_open = false; }
+  else if (e == Event::Back) after_open = false;
+  dirty = true;
+  return true;
+}
+
 // True if the picker took the event. Turn: move; click: choose and close; Back: close
 // unchanged. The Action button does nothing here (no surprise action mid-choice).
 bool picker_event(Event e) {
@@ -413,7 +443,7 @@ void handle(Event e) {
       break;
     case Screen::Settings: {
       Settings& s = settings();
-      if (picker_event(e) || relock_event(e)) break;
+      if (picker_event(e) || after_event(e) || relock_event(e)) break;
       uint8_t rows[SET_COUNT], n = settings_rows(rows);
       if (set_sel >= n) set_sel = n - 1;
       const uint8_t item = rows[set_sel];
@@ -423,7 +453,7 @@ void handle(Event e) {
         else if (item == SET_ACTION_MODE) s.action_always = !s.action_always;
         else if (item == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
-        else if (item == SET_STANDBY_AFTER) s.standby_after = (s.standby_after + 1) % STANDBY_AFTER_COUNT;
+        else if (item == SET_STANDBY_AFTER) { after_open = true; after_sel = after_row(s.standby_after); }
         else if (item == SET_FLIP_ANIM) s.flip_anim = !s.flip_anim;
         else if (item == SET_UNLOCK) { open_unlock(Screen::Settings); return; }
         else if (item == SET_DEVELOPER) {
@@ -513,6 +543,7 @@ void render(GFXcanvas1& c) {
       draw::title(c, "Settings", draw::TITLE_ICON_W);
       draw::menu(c, items, n, set_sel, 60, c.width() - 28);  // no gear here: full-width highlight
       if (picker_open) render_picker(c);
+      if (after_open) render_after(c);
       if (relock_open) draw::popup(c, RELOCK_ITEMS, 2, relock_sel, -1);
       break;
     }
