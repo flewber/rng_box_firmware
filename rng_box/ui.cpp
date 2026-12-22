@@ -7,6 +7,7 @@
 #include "power.h"
 #include "rtc.h"
 #include "settings.h"
+#include "timeutil.h"
 #include "unlock.h"
 
 namespace {
@@ -58,7 +59,7 @@ bool rng_locked(uint8_t i) {
 // Settings rows. Only what matters is listed (D035): "Enter unlock code" while anything is
 // locked; Developer mode is a LOCKED row until the last code; the bench rows and "Convert
 // to locked demo mode" only with developer mode on (D031).
-enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_STANDBY_AFTER, SET_FLIP_ANIM, SET_UNLOCK, SET_STORAGE,
+enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_STANDBY_AFTER, SET_STANDBY_FULL, SET_FLIP_ANIM, SET_UNLOCK, SET_STORAGE,
                               SET_ABOUT, SET_DEVELOPER, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_RELOCK, SET_COUNT };
 uint8_t settings_rows(uint8_t* rows) {
   uint8_t n = 0;
@@ -81,6 +82,8 @@ bool picker_open = false;  // Settings > Action pop-up list
 uint8_t picker_sel = 0;
 bool after_open = false;   // Settings > Standby after pop-up list (D048)
 uint8_t after_sel = 0;
+bool full_open = false;    // Settings > Standby full refresh pop-up list (D052)
+uint8_t full_sel = 0;
 Refresh pending_hint = Refresh::Auto;
 uint32_t last_input_ms = 0, last_alarm_poll_ms = 0;
 uint32_t panel_tag = 0;
@@ -159,7 +162,9 @@ void minute_tick() {
   int64_t m = now / 60;
   TagBattery tb = tag_battery_now();
   clock_render_standby(display_canvas(), m, tb.low, tb.fill, tb.usb);
-  display_present(m % 60 == 0 ? Refresh::Full : Refresh::NoFull);
+  // D052: full refresh every N local minutes (N divides 60, so always at :00), else partial
+  const int64_t lm = local_from_utc(m * 60) / 60;
+  display_present(lm % standby_full_min(settings().standby_full) == 0 ? Refresh::Full : Refresh::NoFull);
   panel_tag = make_tag(PanelKind::StandbyClock, tb, (uint16_t)m);
   sleep_now(true);
 }
@@ -176,6 +181,7 @@ void leave_current() {
 void enter_standby() {
   picker_open = false;
   after_open = false;
+  full_open = false;
   leave_current();
   screen = Screen::Home;  // where the next button wake lands
   home_sel = 0;
@@ -199,6 +205,7 @@ void enter_standby() {
 void enter_storage() {
   picker_open = false;
   after_open = false;
+  full_open = false;
   leave_current();
   screen = Screen::Home;
   home_sel = 0;
@@ -214,6 +221,7 @@ void enter_storage() {
 void go(Screen s) {
   picker_open = false;
   after_open = false;
+  full_open = false;
   leave_current();
   screen = s;
   dirty = true;
@@ -342,6 +350,27 @@ bool after_event(Event e) {
   return true;
 }
 
+// Settings > Standby full refresh (D052): pop-up 10 .. 60 min, stored as the row index.
+void render_full(GFXcanvas1& c) {
+  static char names[STANDBY_FULL_COUNT][12];
+  const char* items[STANDBY_FULL_COUNT];
+  for (uint8_t i = 0; i < STANDBY_FULL_COUNT; i++) {
+    snprintf(names[i], sizeof names[i], "%u min", STANDBY_FULL_MIN[i]);
+    items[i] = names[i];
+  }
+  draw::popup(c, items, STANDBY_FULL_COUNT, full_sel, settings().standby_full);
+}
+
+bool full_event(Event e) {
+  if (!full_open) return false;
+  if (e == Event::TurnCW && full_sel + 1 < STANDBY_FULL_COUNT) full_sel++;
+  else if (e == Event::TurnCCW && full_sel > 0) full_sel--;
+  else if (e == Event::Click) { settings().standby_full = full_sel; full_open = false; }
+  else if (e == Event::Back) full_open = false;
+  dirty = true;
+  return true;
+}
+
 // True if the picker took the event. Turn: move; click: choose and close; Back: close
 // unchanged. The Action button does nothing here (no surprise action mid-choice).
 bool picker_event(Event e) {
@@ -443,7 +472,7 @@ void handle(Event e) {
       break;
     case Screen::Settings: {
       Settings& s = settings();
-      if (picker_event(e) || after_event(e) || relock_event(e)) break;
+      if (picker_event(e) || after_event(e) || full_event(e) || relock_event(e)) break;
       uint8_t rows[SET_COUNT], n = settings_rows(rows);
       if (set_sel >= n) set_sel = n - 1;
       const uint8_t item = rows[set_sel];
@@ -454,6 +483,7 @@ void handle(Event e) {
         else if (item == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
         else if (item == SET_STANDBY_AFTER) { after_open = true; after_sel = after_row(s.standby_after); }
+        else if (item == SET_STANDBY_FULL) { full_open = true; full_sel = s.standby_full; }
         else if (item == SET_FLIP_ANIM) s.flip_anim = !s.flip_anim;
         else if (item == SET_UNLOCK) { open_unlock(Screen::Settings); return; }
         else if (item == SET_DEVELOPER) {
@@ -523,6 +553,7 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_ACTION_MODE], 44, "Action in modes: %s", s.action_always ? "default" : "own");
       snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
       snprintf(lines[SET_STANDBY_AFTER], 44, "Standby after: %u min", standby_after_min(s.standby_after));
+      snprintf(lines[SET_STANDBY_FULL], 44, "Standby full refresh: %u min", standby_full_min(s.standby_full));
       snprintf(lines[SET_FLIP_ANIM], 44, "RNG flip animations: %s", s.flip_anim ? "on" : "off");
       snprintf(lines[SET_DIAL], 44, "Dial direction: %s", s.dial_reversed ? "reversed" : "normal");
       snprintf(lines[SET_UNLOCK], 44, "Enter unlock code");
@@ -541,6 +572,7 @@ void render(GFXcanvas1& c) {
       draw::menu_page(c, "Settings", items, n, set_sel);
       if (picker_open) render_picker(c);
       if (after_open) render_after(c);
+      if (full_open) render_full(c);
       if (relock_open) draw::popup(c, RELOCK_ITEMS, 2, relock_sel, -1);
       break;
     }

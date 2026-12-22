@@ -76,7 +76,8 @@ struct Settings {
                               // on and Lightning off, only the first strike), 0 = false
   uint8_t standby_after;      // 0.9.55 (D045): Settings > Standby after, code into STANDBY_AFTER_MIN
                               // via standby_after_min(); 0 = 2 min (default; older settings read 0)
-  uint8_t reserved2[1];      // room to grow (must stay zero)
+  uint8_t standby_full;       // 0.9.63 (D052): Settings > Standby full refresh, index into
+                              // STANDBY_FULL_MIN; 0 = 10 min (default; older settings read 0)
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its
@@ -85,6 +86,13 @@ struct Settings {
 constexpr uint8_t STANDBY_AFTER_MIN[] = {1, 2, 4, 8, 16, 32};  // D046
 constexpr uint8_t STANDBY_AFTER_COUNT = sizeof STANDBY_AFTER_MIN;
 inline uint8_t standby_after_min(uint8_t code) { return STANDBY_AFTER_MIN[(code + 1) % STANDBY_AFTER_COUNT]; }
+
+// Standby full refresh (D052): the standby clock gets a full refresh when the local minute
+// is a multiple of this, so every choice lands on the hour; the minutes between are
+// partial. All divide 60.
+constexpr uint8_t STANDBY_FULL_MIN[] = {10, 15, 20, 30, 60};
+constexpr uint8_t STANDBY_FULL_COUNT = sizeof STANDBY_FULL_MIN;
+inline uint8_t standby_full_min(uint8_t i) { return STANDBY_FULL_MIN[i < STANDBY_FULL_COUNT ? i : 0]; }
 
 constexpr uint16_t FIRE_LIGHTNING_BASE = 32;
 constexpr int8_t FIRE_LIGHTNING_MIN = -2, FIRE_LIGHTNING_MAX = 3;  // 8 .. 256 generations

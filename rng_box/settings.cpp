@@ -64,6 +64,7 @@ void sanitize(Settings& s) {
   if (s.fire_firewall > 1) s.fire_firewall = 0;
   if (s.fire_loop > 1) s.fire_loop = 0;
   if (s.standby_after >= STANDBY_AFTER_COUNT) s.standby_after = 0;
+  if (s.standby_full >= STANDBY_FULL_COUNT) s.standby_full = 0;
   if (s.tz_label >= TZ_LABEL_COUNT) s.tz_label = 0;
   s.tz_zone = 0;  // unused since 0.9.61 (D050): the zone is the offset and DST pair
   if (s.fire_lightning < FIRE_LIGHTNING_MIN || s.fire_lightning > FIRE_LIGHTNING_MAX) s.fire_lightning = 0;
