@@ -633,6 +633,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //               grey pixels the partial does not touch keep their grey
 //   U           bench preview of locked demo mode: unlock level 0, developer mode stays on
 //   W           0.9.54 watchdog test: hang with interrupts off; the chip must reboot within 8 s
+//   T<unix>     0.9.61: set the RTC to this Unix time (UTC), e.g. from a synced laptop clock
 // All of them work only with developer mode on (D031); otherwise input is read and dropped.
 static Event serial_debug() {
   if (!settings().developer) {
@@ -642,6 +643,20 @@ static Event serial_debug() {
   while (Serial.available()) {
     char ch = Serial.read();
     switch (ch) {
+      case 'T': {  // T<unix seconds>, then newline
+        int64_t v = 0;
+        uint32_t t0 = millis();
+        while (millis() - t0 < 500) {
+          if (!Serial.available()) { delay(1); continue; }
+          char d = Serial.read();
+          if (d < '0' || d > '9') break;
+          v = v * 10 + (d - '0');
+        }
+        bool ok = v > 1700000000LL && rtc_set_unix(v);
+        Serial.printf("[rtc] set %lld: %s\n", (long long)v, ok ? "ok" : "FAILED");
+        if (ok) dirty = true;
+        break;
+      }
       case 'W':
         Serial.println("[wdog] test: hanging with interrupts off");
         Serial.flush();

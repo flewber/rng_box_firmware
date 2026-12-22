@@ -53,8 +53,8 @@ struct Settings {
   // Clock digit layout (Clock settings > Digit layout, 0.9.12). clock_layout_set 0 = the
   // built-in defaults (180, 70, 25, 20, 30: Alec's tuning, 0.9.14); 1 = the five values below.
   uint8_t clock_layout_set, clock_h, clock_w, clock_gap, clock_cgap, clock_edge;
-  // 0.9.56 (D046), taken from reserved (0 = the old behaviour): tz_zone indexes TZ_ZONES
-  // (tz.h), 0 = Other (utc_offset_min and us_dst as set by hand); tz_label: TzLabel, 0 = UTC.
+  // 0.9.56 (D046), taken from reserved: tz_label: TzLabel, 0 = UTC. tz_zone: unused since
+  // 0.9.61 (D050, the zone is the utc_offset_min / us_dst pair); kept zero.
   uint8_t tz_zone, tz_label;
   uint8_t reserved[2];       // room to grow without a version bump (must stay zero)
   // Version 2 (0.9.16): AM / PM mark on the clock (Digit layout editor). ampm_set 0 = the
