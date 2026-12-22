@@ -104,7 +104,7 @@ class DemoMode : public Mode {
   }
 
   uint32_t idle_timeout_ms() const override {
-    return playing_ && !ended_ ? UINT32_MAX : cfg::IDLE_STANDBY_MS;
+    return playing_ && !ended_ ? UINT32_MAX : standby_after_ms();
   }
 
  private:

@@ -36,7 +36,7 @@ class Mode {
   // otherwise a dial hold goes Home (D006).
   virtual bool takes_hold() const { return false; }
   // Idle time before auto-standby (D006: 10 min; Life has its own setting, D017).
-  virtual uint32_t idle_timeout_ms() const { return cfg::IDLE_STANDBY_MS; }
+  virtual uint32_t idle_timeout_ms() const { return standby_after_ms(); }  // D045
   // D015: leaving Life ends with a full refresh.
   virtual bool full_refresh_on_leave() const { return false; }
   // True when the page is done and the UI should go back (unlock code page, D035).

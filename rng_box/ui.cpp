@@ -58,7 +58,7 @@ bool rng_locked(uint8_t i) {
 // Settings rows. Only what matters is listed (D035): "Enter unlock code" while anything is
 // locked; Developer mode is a LOCKED row until the last code; the bench rows and "Convert
 // to locked demo mode" only with developer mode on (D031).
-enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_FLIP_ANIM, SET_UNLOCK, SET_STORAGE,
+enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_STANDBY_AFTER, SET_FLIP_ANIM, SET_UNLOCK, SET_STORAGE,
                               SET_ABOUT, SET_DEVELOPER, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_RELOCK, SET_COUNT };
 uint8_t settings_rows(uint8_t* rows) {
   uint8_t n = 0;
@@ -423,6 +423,7 @@ void handle(Event e) {
         else if (item == SET_ACTION_MODE) s.action_always = !s.action_always;
         else if (item == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
+        else if (item == SET_STANDBY_AFTER) s.standby_after = (s.standby_after + 1) % STANDBY_AFTER_COUNT;
         else if (item == SET_FLIP_ANIM) s.flip_anim = !s.flip_anim;
         else if (item == SET_UNLOCK) { open_unlock(Screen::Settings); return; }
         else if (item == SET_DEVELOPER) {
@@ -493,6 +494,7 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_ACTION], 44, "Action: %s", action_name(s.default_action, s.action_slot));
       snprintf(lines[SET_ACTION_MODE], 44, "Action in modes: %s", s.action_always ? "default" : "own");
       snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
+      snprintf(lines[SET_STANDBY_AFTER], 44, "Standby after: %u min", standby_after_min(s.standby_after));
       snprintf(lines[SET_FLIP_ANIM], 44, "RNG flip animations: %s", s.flip_anim ? "on" : "off");
       snprintf(lines[SET_DIAL], 44, "Dial direction: %s", s.dial_reversed ? "reversed" : "normal");
       snprintf(lines[SET_UNLOCK], 44, "Enter unlock code");
@@ -750,6 +752,6 @@ void ui_loop() {
     pending_hint = Refresh::Auto;
     display_present(h);
   }
-  uint32_t timeout = screen == Screen::ModePage ? mode(cur_mode).idle_timeout_ms() : cfg::IDLE_STANDBY_MS;
+  uint32_t timeout = screen == Screen::ModePage ? mode(cur_mode).idle_timeout_ms() : standby_after_ms();
   if (millis() - last_input_ms >= timeout) enter_standby();
 }

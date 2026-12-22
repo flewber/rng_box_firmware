@@ -203,7 +203,7 @@ class LatchMode : public Mode {
     }
   }
 
-  uint32_t idle_timeout_ms() const override { return cfg::IDLE_STANDBY_MS; }
+  uint32_t idle_timeout_ms() const override { return standby_after_ms(); }
 
  private:
   void start(Kind k) {

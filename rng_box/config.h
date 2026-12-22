@@ -6,7 +6,7 @@
 
 namespace cfg {
 
-constexpr const char* FW_VERSION = "0.9.54";
+constexpr const char* FW_VERSION = "0.9.55";
 
 // Pin map. Default = the soldered carrier perfboard (planning repo D024, plus D025: HOLD = GP26).
 // Build with -DRNG_BENCH (or #define it above this include) for the old breadboard bench pins.
@@ -37,7 +37,7 @@ constexpr int PIN_VBUS_SENSE = 24;  // Pico 2: high while USB power is present
 constexpr int PIN_VSYS_ADC = 29;    // Pico 2: VSYS / 3
 
 // Timing.
-constexpr uint32_t IDLE_STANDBY_MS = 10UL * 60UL * 1000UL;  // D006: 10 min, all screens but Life
+// Idle time before standby: Settings > Standby after (D045, settings.h), default 2 min.
 constexpr uint32_t LATCH_OFF_WAIT_MS = 5000;  // latch switch-off takes ~2 to 3 s (D014)
 // A boot with no visible wake this soon after the switch-off mark is a reboot during that
 // switch-off (rtc.h). Switch-off takes 0.1 to 3 s depending on R1/C1 (T037).

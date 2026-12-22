@@ -71,8 +71,17 @@ struct Settings {
                               // n -2..3 (8 to 256); 0 = 32 (default; older settings read 0)
   uint8_t fire_loop;          // 0.9.50/0.9.51: Forest fire settings > Induce loop fire; 1 = true (forces Firewall
                               // on and Lightning off, only the first strike), 0 = false
-  uint8_t reserved2[2];      // room to grow (must stay zero)
+  uint8_t standby_after;      // 0.9.55 (D045): Settings > Standby after, code into STANDBY_AFTER_MIN
+                              // via standby_after_min(); 0 = 2 min (default; older settings read 0)
+  uint8_t reserved2[1];      // room to grow (must stay zero)
 };
+
+// Standby after (D045): minutes of no input before standby, except where a mode sets its
+// own (simulations: Life timeout; battery test: never). Menu order 1, 2, 5, 10, 30; the
+// stored code is shifted so 0 means 2 min.
+constexpr uint8_t STANDBY_AFTER_MIN[] = {1, 2, 5, 10, 30};
+constexpr uint8_t STANDBY_AFTER_COUNT = sizeof STANDBY_AFTER_MIN;
+inline uint8_t standby_after_min(uint8_t code) { return STANDBY_AFTER_MIN[(code + 1) % STANDBY_AFTER_COUNT]; }
 
 constexpr uint16_t FIRE_LIGHTNING_BASE = 32;
 constexpr int8_t FIRE_LIGHTNING_MIN = -2, FIRE_LIGHTNING_MAX = 3;  // 8 .. 256 generations
@@ -85,6 +94,7 @@ constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // 
 constexpr uint16_t LIFE_FLIP_PER100[] = {0, 1, 10, 100, 300, 1000};
 
 Settings& settings();        // live copy; edit it, then call settings_save()
+inline uint32_t standby_after_ms() { return standby_after_min(settings().standby_after) * 60000UL; }
 void settings_load();
 bool settings_save();        // writes flash only if the stored bytes differ
 void settings_defaults(Settings& s);
