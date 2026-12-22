@@ -46,6 +46,11 @@ void wdog_stage(uint8_t s) {
 void wdog_alive() { alive_ms = to_ms_since_boot(get_absolute_time()); }
 
 void wdog_feed_isr() {
+  // 0.9.57: never feed once someone else has armed a short watchdog reboot. The reboot into
+  // BOOTSEL for flashing (1200 baud touch, picotool) arms the watchdog for 10 ms; feeding
+  // reloaded it to WDOG_MS, so the chip never reached BOOTSEL (unit 1, 2026-12-21).
+  // Normally the remaining time stays near WDOG_MS, since this runs every 2 ms.
+  if (watchdog_get_time_remaining_ms() < WDOG_MS / 2) return;
   if (to_ms_since_boot(get_absolute_time()) - alive_ms < WDOG_ALIVE_MS) watchdog_update();
 }
 
