@@ -115,9 +115,32 @@ void input_icon(GFXcanvas1& c, int16_t cx, int16_t cy, char kind) {
   c.drawBitmap(cx - w / 2, cy - h / 2, cw ? ICON_CW : ICON_CCW, w, h, BLACK);
 }
 
-static void item_text(GFXcanvas1& c, const char* s, int16_t x, int16_t baseline) {
-  if (s == LOCKED) locked_text(c, x, baseline);
-  else text_at(c, s, x, baseline, FONT_SMALL);
+// Width of s in font f, in px.
+static int16_t text_w(GFXcanvas1& c, const char* s, const GFXfont* f) {
+  int16_t bx, by;
+  uint16_t bw, bh;
+  c.setFont(f);
+  c.setTextSize(1);
+  c.getTextBounds(s, 0, 0, &bx, &by, &bw, &bh);
+  return bx + (int16_t)bw;
+}
+
+// A menu or pop-up row's text, never wider than max_w (D051): the normal font if it fits,
+// else the 9 pt font, else cut to fit with "..". Nothing is drawn past the row's box.
+static void item_text(GFXcanvas1& c, const char* s, int16_t x, int16_t baseline, int16_t max_w) {
+  if (s == LOCKED) { locked_text(c, x, baseline); return; }
+  if (text_w(c, s, FONT_SMALL) <= max_w) { text_at(c, s, x, baseline, FONT_SMALL); return; }
+  if (text_w(c, s, FONT_TINY) <= max_w) { text_at(c, s, x, baseline - 1, FONT_TINY); return; }
+  char buf[64];
+  size_t n = strlen(s);
+  if (n > sizeof buf - 3) n = sizeof buf - 3;
+  while (n > 0) {
+    memcpy(buf, s, n);
+    strcpy(buf + n, "..");
+    if (text_w(c, buf, FONT_TINY) <= max_w) break;
+    n--;
+  }
+  text_at(c, buf, x, baseline - 1, FONT_TINY);
 }
 
 // Menus longer than the screen (D046): the window moves only when the cursor would leave it
@@ -180,7 +203,7 @@ void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t t
   if (up) arrow(c, ax, top + (row - 4) / 2, true), slot++;
   for (uint8_t i = first; i < n && i < first + cap; i++, slot++) {
     int16_t y = top + slot * row;
-    item_text(c, items[i], 24, y + 24);
+    item_text(c, items[i], 24, y + 24, box_w - 20);  // 10 px in from the box each side
     if (i == sel) {
       c.drawRect(14, y, box_w, row - 4, BLACK);
       c.drawRect(15, y + 1, box_w - 2, row - 6, BLACK);
@@ -226,7 +249,7 @@ void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int 
   for (uint8_t i = first; i < first + cap; i++, slot++) {
     int16_t ry = y + 8 + slot * row;
     if ((int)i == mark) c.fillCircle(x + 18, ry + 16, 5, BLACK);
-    item_text(c, items[i], x + 32, ry + 24);
+    item_text(c, items[i], x + 32, ry + 24, box_w - 34);  // dot column left, 10 px right margin
     if (i == sel) {
       c.drawRect(x + 8, ry, box_w, row - 4, BLACK);
       c.drawRect(x + 9, ry + 1, box_w - 2, row - 6, BLACK);
