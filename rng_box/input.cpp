@@ -4,6 +4,7 @@
 #include "config.h"
 #include "settings.h"
 #include <hardware/gpio.h>
+#include "wdog.h"
 
 // 0.9.52 (T037): sample the buttons in a constructor, before the Arduino core starts up
 // and long before setup(). A quick tap was often released by the time setup() looked, so
@@ -13,6 +14,7 @@ static uint8_t early_held = 0;
 static uint8_t early_raw = 0xFF;      // diagnostics (T037): pin levels at the sample, bit i = pins[i]
 static uint32_t early_us = 0;         // time of the sample, us since boot (0: never ran)
 __attribute__((constructor(101))) static void early_wake_sample() {
+  wdog_start_early();  // 0.9.54: any hang from here on reboots the chip
   const uint8_t pins[3] = {(uint8_t)cfg::PIN_ENC_SW, (uint8_t)cfg::PIN_ACTION, (uint8_t)cfg::PIN_BACK};
   const uint8_t masks[3] = {BTN_DIAL, BTN_ACTION, BTN_BACK};
   for (uint8_t p : pins) {
@@ -107,6 +109,7 @@ void update(Button& b, uint32_t now) {
 }
 // Every 2 ms: debounce the buttons, and turn whole dial detents into turn events.
 bool poll_cb(repeating_timer_t*) {
+  wdog_feed_isr();
   uint32_t now = millis();
   for (auto& b : buttons) update(b, now);
   // enc_count is written by the pin ISRs; read and adjust it with interrupts off.

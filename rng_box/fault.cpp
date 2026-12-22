@@ -5,6 +5,7 @@
 #include "input.h"
 #include "power.h"
 #include "rtc.h"
+#include "wdog.h"
 
 void fault(const char* what, const char* detail) {
   Serial.printf("FAULT: %s %s\n", what, detail ? detail : "");
@@ -19,8 +20,9 @@ void fault(const char* what, const char* detail) {
   rtc_set_minute_alarm(false);     // no minute wakes over the fault screen
   rtc_clear_alarm_flags();
   power_release();                 // on battery with the latch, power is gone here
-  while (input_raw_buttons()) delay(10);
+  while (input_raw_buttons()) { wdog_alive(); delay(10); }
   for (;;) {
+    wdog_alive();  // the fault screen waits for a button: not a hang
     if (input_raw_buttons()) rp2040.reboot();
     delay(20);
   }

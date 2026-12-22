@@ -602,6 +602,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //   H           T036: a partial update on top (a black box in the middle) to see whether
 //               grey pixels the partial does not touch keep their grey
 //   U           bench preview of locked demo mode: unlock level 0, developer mode stays on
+//   W           0.9.54 watchdog test: hang with interrupts off; the chip must reboot within 8 s
 // All of them work only with developer mode on (D031); otherwise input is read and dropped.
 static Event serial_debug() {
   if (!settings().developer) {
@@ -611,6 +612,12 @@ static Event serial_debug() {
   while (Serial.available()) {
     char ch = Serial.read();
     switch (ch) {
+      case 'W':
+        Serial.println("[wdog] test: hanging with interrupts off");
+        Serial.flush();
+        delay(50);
+        __asm volatile("cpsid i");
+        for (;;) {}
       case 'G': {
         const uint32_t ms = display_grey_test();
         Serial.printf("[grey] 4-grey refresh %lu ms\n", (unsigned long)ms);

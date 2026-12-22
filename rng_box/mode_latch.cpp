@@ -23,12 +23,12 @@
 #include "modes.h"
 #include "power.h"
 #include "rtc.h"
+#include "wdog.h"
 
 namespace {
 constexpr const char* PATH = "/latch_test.bin";
 constexpr uint32_t MAGIC = 0x1A7C4E52;
 constexpr int64_t REBOOT_S = 15;
-uint32_t early_us_last = 0;  // T037 diagnostics, this boot only
 constexpr uint32_t NEXT_MS = 5000;  // Run all: pause between tests
 constexpr uint8_t HIST = 4;
 
@@ -37,7 +37,9 @@ const char* const KIND_NAME[] = {"", "Dial", "Action", "Back", "Alarm"};
 const char* const KIND_ASK[] = {"", "tap the dial button.", "tap the Action button.", "tap Back.",
                                 "wait for the alarm."};
 enum Outcome : uint8_t { O_PASS = 1, O_REBOOT, O_NO_BTN, O_STAYED_ON, O_WRONG_WAKE };
-const char* const OUT_NAME[] = {"", "PASS", "REBOOT", "NO BTN", "STAYED ON", "OTHER WAKE"};
+// 0.9.54: a wake with no button seen soon after the test is a tap too quick for the chip to
+// see (D044), not a reboot: those are refused within 2 s of the switch-off mark.
+const char* const OUT_NAME[] = {"", "PASS", "WOKE", "NO BTN", "STAYED ON", "OTHER WAKE"};
 const char* const WAKE_NAME[] = {"no button", "alarm", "dial", "Action", "Back"};
 
 // Options on the page, in order.
@@ -185,7 +187,7 @@ class LatchMode : public Mode {
       y += 22;
     }
     if (g_st.n && g_st.hist[0].outcome != O_STAYED_ON) {
-      snprintf(b, sizeof b, "HOLD %u, early %uus b%X", g_st.hist[0].hold_us, (unsigned)early_us_last, g_st.hist[0].pad);
+      snprintf(b, sizeof b, "HOLD %u us, hangs %u (step %u)", g_st.hist[0].hold_us, wdog_hang_count(), wdog_last_hang_stage());
       draw::text_at(c, b, 14, y, draw::FONT_SMALL);
     }
     if (counting_) {
@@ -277,7 +279,6 @@ bool latch_test_boot(WakeSource w, bool rtc_ok) {
   else o = O_WRONG_WAKE;
   uint32_t h = power_hold_us();
   Result r{kind, (uint8_t)o, (uint8_t)w, input_early_held(), off, (uint16_t)(h > 65535 ? 65535 : h), g_st.vsys_off};
-  early_us_last = input_early_us();
   g_st.pending = K_NONE;
   push(r);
   save();
