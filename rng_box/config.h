@@ -6,7 +6,7 @@
 
 namespace cfg {
 
-constexpr const char* FW_VERSION = "0.9.63";
+constexpr const char* FW_VERSION = "0.9.64";
 
 // Pin map. Default = the soldered carrier perfboard (planning repo D024, plus D025: HOLD = GP26).
 // Build with -DRNG_BENCH (or #define it above this include) for the old breadboard bench pins.
@@ -19,6 +19,9 @@ constexpr int PIN_RTC_SDA = 14, PIN_RTC_SCL = 15;
 // Inputs, active low, internal pull-ups. ENC_A = KY-040 CLK, ENC_B = KY-040 DT.
 constexpr int PIN_ENC_A = 21, PIN_ENC_B = 20, PIN_ENC_SW = 19;
 constexpr int PIN_ACTION = 22, PIN_BACK = 13;
+// Encoder power (D053, gift carrier): KY-040 + on GP18 (pin 24), driven high from the
+// first instruction (input.cpp). Unconnected on unit 1.
+constexpr int PIN_ENC_PWR = 18;
 // Power latch (D003, D014, D025): HOLD high keeps the 3.3 V rail on. Latch not fitted yet (2026-12-08).
 constexpr int PIN_HOLD = 26;
 #else
@@ -29,6 +32,7 @@ constexpr int PIN_RTC_SDA = 6, PIN_RTC_SCL = 7;
 constexpr int PIN_ENC_A = 10, PIN_ENC_B = 11, PIN_ENC_SW = 12;
 constexpr int PIN_ACTION = 13, PIN_BACK = 14;
 constexpr int PIN_HOLD = 15;
+constexpr int PIN_ENC_PWR = 16;  // unused on this bench
 #endif
 constexpr int SCREEN_W = 400, SCREEN_H = 300;
 constexpr uint8_t SCREEN_ROTATION = 2;  // panel sits upside down in the wedge (T002)

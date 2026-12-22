@@ -15,6 +15,12 @@ static uint8_t early_raw = 0xFF;      // diagnostics (T037): pin levels at the s
 static uint32_t early_us = 0;         // time of the sample, us since boot (0: never ran)
 __attribute__((constructor(101))) static void early_wake_sample() {
   wdog_start_early();  // 0.9.54: any hang from here on reboots the chip
+  // 0.9.64 (D053): the gift carrier powers the encoder (KY-040 +) from GP18. Drive it high
+  // before sampling, so the module's own pull-ups are up and do not read as a held dial.
+  // Unit 1 has nothing on GP18 (its encoder + is on 3V3).
+  gpio_init(cfg::PIN_ENC_PWR);
+  gpio_set_dir(cfg::PIN_ENC_PWR, GPIO_OUT);
+  gpio_put(cfg::PIN_ENC_PWR, 1);
   const uint8_t pins[3] = {(uint8_t)cfg::PIN_ENC_SW, (uint8_t)cfg::PIN_ACTION, (uint8_t)cfg::PIN_BACK};
   const uint8_t masks[3] = {BTN_DIAL, BTN_ACTION, BTN_BACK};
   for (uint8_t p : pins) {
