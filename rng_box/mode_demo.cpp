@@ -79,8 +79,7 @@ class DemoMode : public Mode {
     if (!playing_) {
       const char* items[TOTAL];
       for (uint8_t i = 0; i < TOTAL; i++) items[i] = LIFE_DEMOS[i].title;
-      draw::title(c, "Demos");
-      draw::menu(c, items, TOTAL, sel_, 52);  // scrolls
+      draw::menu_page(c, "Demos", items, TOTAL, sel_);
       return;
     }
     const int px = geom_.px;

@@ -506,16 +506,14 @@ void render(GFXcanvas1& c) {
     case Screen::RngMenu: {
       const char* items[RNG_MODE_COUNT];
       for (uint8_t i = 0; i < RNG_MODE_COUNT; i++) items[i] = rng_locked(i) ? draw::LOCKED : mode((ModeId)i).title();
-      draw::title(c, "Random Number Generators", draw::TITLE_ICON_W);
-      draw::menu(c, items, RNG_MODE_COUNT, rng_sel, 52);
+      draw::menu_page(c, "Random Number Generators", items, RNG_MODE_COUNT, rng_sel);
       break;
     }
     case Screen::SimMenu: {
       const char* items[SIM_COUNT];
       for (uint8_t i = 0; i < SIM_COUNT; i++)
         items[i] = !unlock::has(SIMS[i].need) ? draw::LOCKED : SIMS[i].anim == LIFE ? "Game of Life" : anim::title(SIMS[i].anim);
-      draw::title(c, "Simulations", draw::TITLE_ICON_W);
-      draw::menu(c, items, SIM_COUNT, sim_sel, 52);
+      draw::menu_page(c, "Simulations", items, SIM_COUNT, sim_sel);
       break;
     }
     case Screen::Settings: {
@@ -540,8 +538,7 @@ void render(GFXcanvas1& c) {
       const char* items[SET_COUNT];
       for (uint8_t i = 0; i < n; i++)
         items[i] = rows[i] == SET_DEVELOPER && !unlock::has(Feature::Developer) ? draw::LOCKED : lines[rows[i]];
-      draw::title(c, "Settings", draw::TITLE_ICON_W);
-      draw::menu(c, items, n, set_sel, 60, c.width() - 28);  // no gear here: full-width highlight
+      draw::menu_page(c, "Settings", items, n, set_sel);
       if (picker_open) render_picker(c);
       if (after_open) render_after(c);
       if (relock_open) draw::popup(c, RELOCK_ITEMS, 2, relock_sel, -1);

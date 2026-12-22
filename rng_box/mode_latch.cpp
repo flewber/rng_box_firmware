@@ -196,11 +196,7 @@ class LatchMode : public Mode {
       draw::text_at(c, "Back cancels.", 14, 262, draw::FONT_SMALL);
       return;
     }
-    for (uint8_t i = 0; i < N_OPT; i++) {
-      int yy = 184 + i * 22;
-      snprintf(b, sizeof b, "%s %s", i == sel_ ? ">" : " ", OPTIONS[i]);
-      draw::text_at(c, b, 14, yy, draw::FONT_SMALL);
-    }
+    draw::menu(c, OPTIONS, N_OPT, sel_, 186);  // D049: the shared menu (scrolls with arrows)
   }
 
   uint32_t idle_timeout_ms() const override { return standby_after_ms(); }

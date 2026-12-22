@@ -154,10 +154,12 @@ void arrow(GFXcanvas1& c, int16_t cx, int16_t cy, bool up) {
 }
 }  // namespace
 
-void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top, int16_t box_w) {
-  if (box_w < 0) box_w = c.width() - 28 - 60;
+void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top, int16_t box_w,
+          int16_t bottom) {
+  if (box_w < 0) box_w = c.width() - 28;
+  if (bottom < 0) bottom = c.height();
   const int16_t row = 34;
-  const uint8_t fit = (uint8_t)((c.height() - top) / row);
+  const uint8_t fit = (uint8_t)((bottom - top) / row);
   uint8_t first = 0;
   if (n > fit && n > 0) {
     uint8_t& f = menu_first(items[0]);
@@ -187,21 +189,42 @@ void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t t
   if (down) arrow(c, ax, top + slot * row + (row - 4) / 2, false);
 }
 
+void menu_page(GFXcanvas1& c, const char* title_text, const char* const* items, uint8_t n, int sel,
+               const char* footer) {
+  title(c, title_text, TITLE_ICON_W);  // room for the battery icon top right
+  int16_t bottom = c.height();
+  if (footer && *footer) {
+    c.drawFastHLine(0, MENU_FOOTER_Y, c.width(), BLACK);
+    text_centered(c, footer, c.height() - 10, FONT_SMALL);
+    bottom = MENU_FOOTER_Y - 2;
+  }
+  menu(c, items, n, sel, MENU_TOP, -1, bottom);
+}
+
+// Pop-up list over a menu (D048), scrolling the same way as menu() (D049): the window
+// moves only at its edges, and up / down arrows stand for two or more hidden rows.
+// A dot marks the saved value (mark).
 void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int mark) {
   const int16_t row = 34;
-  const uint8_t rows = n < 7 ? n : 7;
-  const bool bar = n > rows;
-  const int16_t w = 296, h = rows * row + 16, x = c.width() - w - 8, y = 40;
+  const uint8_t fit = n < 7 ? n : 7;
+  const int16_t w = 296, h = fit * row + 16, x = c.width() - w - 8, y = 40;
   c.fillRect(x, y, w, h, WHITE);
   for (int k = 0; k < 3; k++) c.drawRect(x + k, y + k, w - 2 * k, h - 2 * k, BLACK);
-  uint8_t first = 0;  // keep the cursor on screen, one row of context where possible
-  if (bar) {
-    if (sel >= rows - 1) first = sel - (rows - 2);
-    if (first + rows > n) first = n - rows;
+  uint8_t first = 0;
+  if (n > fit) {
+    uint8_t& f = menu_first(items[0]);
+    if (f >= n || f == 1) f = 0;
+    if (sel >= n) sel = n - 1;
+    while (sel < f) { f--; if (f == 1) f = 0; }
+    while (sel >= f + menu_cap(n, fit, f) && f + 1 < n) { f++; if (f == 1) f = 2; }
+    first = f;
   }
-  const int16_t box_w = w - 16 - (bar ? 14 : 0);
-  for (uint8_t i = first; i < first + rows; i++) {
-    int16_t ry = y + 8 + (i - first) * row;
+  const uint8_t cap = n > fit ? menu_cap(n, fit, first) : n;
+  const int16_t box_w = w - 16, ax = x + 8 + box_w / 2;
+  uint8_t slot = 0;
+  if (first > 0) arrow(c, ax, y + 8 + (row - 4) / 2, true), slot++;
+  for (uint8_t i = first; i < first + cap; i++, slot++) {
+    int16_t ry = y + 8 + slot * row;
     if ((int)i == mark) c.fillCircle(x + 18, ry + 16, 5, BLACK);
     item_text(c, items[i], x + 32, ry + 24);
     if (i == sel) {
@@ -209,13 +232,7 @@ void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int 
       c.drawRect(x + 9, ry + 1, box_w - 2, row - 6, BLACK);
     }
   }
-  if (bar) {  // where the visible rows sit in the whole list
-    const int16_t bx = x + w - 14, by = y + 8, bh = rows * row - 4;
-    c.drawRect(bx, by, 6, bh, BLACK);
-    int16_t th = bh * rows / n;
-    int16_t ty = by + (int32_t)(bh - th) * first / (n - rows);
-    c.fillRect(bx, ty, 6, th, BLACK);
-  }
+  if (first + cap < n) arrow(c, ax, y + 8 + slot * row + (row - 4) / 2, false);
 }
 
 // Filled quadrilateral as two triangles.

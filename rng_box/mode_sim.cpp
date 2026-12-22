@@ -88,11 +88,8 @@ class SimMode : public Mode {
       if (s.fire_loop) snprintf(rows[R_LIGHTNING], 40, "Lightning: off");
       else snprintf(rows[R_LIGHTNING], 40, "Lightning: every %u gens", fire_lightning_gens(s.fire_lightning));
       const char* items[ROWS] = {rows[0], rows[1], rows[2]};
-      draw::title(c, "Forest fire settings");
-      draw::menu(c, items, ROWS, row_, 50);
-      if (s.fire_loop)
-        draw::text_centered(c, "(both set by Induce loop fire)", 170, draw::FONT_TINY);
-      draw::text_centered(c, "click: change   Back: return", 296, draw::FONT_SMALL);
+      draw::menu_page(c, "Forest fire settings", items, ROWS, row_,
+                      s.fire_loop ? "Set by Induce loop fire" : nullptr);
       if (popup_) {
         static char names[N_LIGHTNING][16];
         const char* list[N_LIGHTNING];

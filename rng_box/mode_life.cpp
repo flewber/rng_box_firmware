@@ -99,7 +99,6 @@ int grid_load(int slot, Grid* a, bool* dead = nullptr) {
 }
 
 enum LifeItem : uint8_t { L_SIZE, L_WRAP, L_FLIPS, L_TIMEOUT, L_REGEN, L_COUNT, L_STATS, L_SAVE, L_LOAD, L_COUNT_ITEMS };
-constexpr uint8_t MENU_ROWS = 7;  // rows that fit on the screen; the list scrolls
 
 class LifeMode : public Mode {
  public:
@@ -482,13 +481,8 @@ class LifeMode : public Mode {
     snprintf(lines[L_LOAD], 40, "Load a slot");
     const char* items[L_COUNT_ITEMS];
     for (uint8_t i = 0; i < L_COUNT_ITEMS; i++) items[i] = lines[i];
-    draw::title(c, "Life settings");
-    int first = sel_ - MENU_ROWS / 2;  // keep the selection mid-list while scrolling
-    if (first > L_COUNT_ITEMS - MENU_ROWS) first = L_COUNT_ITEMS - MENU_ROWS;
-    if (first < 0) first = 0;
-    draw::menu(c, items + first, MENU_ROWS, sel_ - first, 50);
+    draw::menu_page(c, "Life settings", items, L_COUNT_ITEMS, sel_, editing_ ? nullptr : msg_);
     if (editing_) render_popup(c);
-    else if (msg_[0]) draw::text_centered(c, msg_, 296, draw::FONT_SMALL);
   }
 
   void render_seeding(GFXcanvas1& c) {

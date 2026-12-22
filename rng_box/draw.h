@@ -35,7 +35,16 @@ void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb);
 // Vertical list; the selected item gets a black rectangular border (ui-spec section 3).
 // sel outside 0..n-1 highlights nothing.
 // box_w: width of the highlight box (default leaves room for the gear on the right).
-void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top, int16_t box_w = -1);
+// Menus (D049: one look everywhere). Rows are 34 px with a double-line cursor box, full width
+// unless box_w says otherwise. Longer lists scroll with up and down arrows (D046, D047).
+constexpr int16_t MENU_TOP = 52;       // first row, just under the title rule
+constexpr int16_t MENU_FOOTER_Y = 268; // footer rule; the footer line sits below it
+void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top = MENU_TOP,
+          int16_t box_w = -1, int16_t bottom = -1);
+// A whole menu page: title, the list from MENU_TOP, and an optional one-line footer (a hint or
+// a status message) under a rule at the bottom. Use this for every menu or settings page.
+void menu_page(GFXcanvas1& c, const char* title_text, const char* const* items, uint8_t n, int sel,
+               const char* footer = nullptr);
 // Pass LOCKED (this exact pointer) as a menu or pop-up item to draw a locked row: a
 // padlock, "LOCKED", a padlock (D035).
 extern const char* const LOCKED;

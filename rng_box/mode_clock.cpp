@@ -557,9 +557,8 @@ class ClockMode : public Mode {
     snprintf(lines[CI_LAYOUT], 40, "Digit layout");
     const char* items[CI_COUNT];
     for (uint8_t i = 0; i < CI_COUNT; i++) items[i] = lines[i];
-    draw::title(c, "Clock settings");
-    draw::menu(c, items, clock_items(), sel_, 60);
-    if (editing_zone_) draw::text_centered(c, "turn to change, click when done", 286, draw::FONT_SMALL);
+    draw::menu_page(c, "Clock settings", items, clock_items(), sel_,
+                    editing_zone_ ? "turn to change, click when done" : nullptr);
     if (pop_ != Pop::None) render_pop(c);
   }
 
