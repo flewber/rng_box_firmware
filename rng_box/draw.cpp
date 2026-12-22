@@ -120,21 +120,66 @@ static void item_text(GFXcanvas1& c, const char* s, int16_t x, int16_t baseline)
   else text_at(c, s, x, baseline, FONT_SMALL);
 }
 
+// Menus longer than the screen (D046): the window moves only when the cursor would leave it
+// (down past the bottom item, or up past the top one). Hidden items above put an up arrow
+// in the top row; hidden items below put a down arrow in the bottom row. The window is
+// remembered per menu, keyed by the address of its first item's text (each menu builds its
+// rows in its own static buffer or string table, so the key is stable while it is shown).
+namespace {
+struct MenuWin { const char* key; uint8_t first; };
+MenuWin wins[8];
+uint8_t win_next = 0;
+
+uint8_t& menu_first(const char* key) {
+  for (auto& w : wins) if (w.key == key) return w.first;
+  MenuWin& w = wins[win_next++ % 8];
+  w = {key, 0};
+  return w.first;
+}
+
+// Items shown from `first` with `fit` rows: rows used by arrows do not hold items.
+uint8_t menu_cap(uint8_t n, uint8_t fit, uint8_t first) {
+  uint8_t cap = fit - (first > 0 ? 1 : 0);
+  if (first + cap < n) cap--;  // a down arrow takes the bottom row
+  return cap;
+}
+
+void arrow(GFXcanvas1& c, int16_t cx, int16_t cy, bool up) {
+  const int16_t w = 12, h = 8;
+  if (up) c.fillTriangle(cx - w, cy + h / 2, cx + w, cy + h / 2, cx, cy - h / 2, BLACK);
+  else c.fillTriangle(cx - w, cy - h / 2, cx + w, cy - h / 2, cx, cy + h / 2, BLACK);
+}
+}  // namespace
+
 void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t top, int16_t box_w) {
   if (box_w < 0) box_w = c.width() - 28 - 60;
   const int16_t row = 34;
-  // Scrolls when the list does not fit: the selected row stays on screen.
   const uint8_t fit = (uint8_t)((c.height() - top) / row);
   uint8_t first = 0;
-  if (n > fit && sel >= fit) first = (uint8_t)(sel - fit + 1);
-  for (uint8_t i = first; i < n && i < first + fit; i++) {
-    int16_t y = top + (i - first) * row;
+  if (n > fit && n > 0) {
+    uint8_t& f = menu_first(items[0]);
+    if (f >= n) f = 0;
+    if (sel < 0) sel = 0;
+    if (sel >= n) sel = n - 1;
+    while (sel < f) f--;                                // up past the top item
+    while (sel >= f + menu_cap(n, fit, f) && f + 1 < n) f++;  // down past the bottom item
+    first = f;
+  }
+  const bool up = first > 0;
+  const uint8_t cap = n > fit ? menu_cap(n, fit, first) : n;
+  const bool down = first + cap < n;
+  const int16_t ax = 14 + box_w / 2;
+  uint8_t slot = 0;
+  if (up) arrow(c, ax, top + (row - 4) / 2, true), slot++;
+  for (uint8_t i = first; i < n && i < first + cap; i++, slot++) {
+    int16_t y = top + slot * row;
     item_text(c, items[i], 24, y + 24);
     if (i == sel) {
       c.drawRect(14, y, box_w, row - 4, BLACK);
       c.drawRect(15, y + 1, box_w - 2, row - 6, BLACK);
     }
   }
+  if (down) arrow(c, ax, top + slot * row + (row - 4) / 2, false);
 }
 
 void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int mark) {

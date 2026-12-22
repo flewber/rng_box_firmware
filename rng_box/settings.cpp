@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "tz.h"
 #include <EEPROM.h>
 #include "unlock.h"
 
@@ -63,6 +64,12 @@ void sanitize(Settings& s) {
   if (s.fire_firewall > 1) s.fire_firewall = 0;
   if (s.fire_loop > 1) s.fire_loop = 0;
   if (s.standby_after >= STANDBY_AFTER_COUNT) s.standby_after = 0;
+  if (s.tz_label >= TZ_LABEL_COUNT) s.tz_label = 0;
+  if (s.tz_zone >= TZ_ZONE_COUNT) s.tz_zone = 0;
+  if (s.tz_zone) {  // a named zone owns the offset and the DST rule
+    s.utc_offset_min = TZ_ZONES[s.tz_zone].offset_min;
+    s.us_dst = TZ_ZONES[s.tz_zone].us_dst;
+  }
   if (s.fire_lightning < FIRE_LIGHTNING_MIN || s.fire_lightning > FIRE_LIGHTNING_MAX) s.fire_lightning = 0;
   if (s.life_flip_idx >= sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])
     s.life_flip_idx = d.life_flip_idx;
@@ -82,6 +89,8 @@ void settings_defaults(Settings& s) {
   s.one_in_n = 100;                    // D006
   s.utc_offset_min = -6 * 60;          // D027: US Central
   s.us_dst = 1;                        // D027
+  s.tz_zone = TZ_CENTRAL;              // D046
+  s.tz_label = TZ_LABEL_STANDARD;      // D046: CST / CDT on the clock face
   s.clock_24h = 0;                     // D027: 12 h
   s.clock_display = 0;
   s.life_cell_px = 4;                  // D016

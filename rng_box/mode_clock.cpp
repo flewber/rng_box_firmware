@@ -1,7 +1,7 @@
 // Clock (T010, D007, D015). Full-screen face, updated once a minute. Display modes:
 // time, Y2038, time big + Y2038 small, Y2038 big + time small. Turning the dial shows the
 // gear (hides 8 s after the last input, as in Life, D016); clicking it opens the clock
-// settings: display, time zone (UTC offset), US daylight saving, 12/24 h, Set time.
+// settings: display, time zone (submenu, D046), zone label, 12/24 h, Set time.
 // Action on the clock page steps to the next display mode when the Action button is mode
 // dependent (D026; Q27 settled). Click does the same.
 // The RTC keeps UTC (D007). Y2038: signed 32-bit Unix time ends at 0x7FFFFFFF
@@ -12,6 +12,7 @@
 #include "power.h"
 #include "rtc.h"
 #include "timeutil.h"
+#include "tz.h"
 
 namespace {
 constexpr int64_t Y2038 = 0x7FFFFFFFLL;
@@ -92,10 +93,25 @@ void big_time(GFXcanvas1& c, const Civil& l, int16_t y, int16_t h) {
   ampm_mark(c, ampm, y, L, A);
 }
 
+// Zone label on the face (D046): UTC offset, the zone's abbreviation (CST / CDT), or both.
+// Other (a hand-set offset) has no name, so it always shows the offset.
+void zone_label(char* out, size_t n, int64_t utc) {
+  const Settings& s = settings();
+  const bool dst = local_dst_now(utc);
+  char off[16];
+  fmt_offset(off, sizeof off, s.utc_offset_min + (dst ? 60 : 0));
+  const TzZone& z = TZ_ZONES[s.tz_zone < TZ_ZONE_COUNT ? s.tz_zone : 0];
+  const char* abbr = z.std_abbr ? (dst ? z.dst_abbr : z.std_abbr) : nullptr;
+  if (!abbr || s.tz_label == TZ_LABEL_UTC || (s.tz_label == TZ_LABEL_BOTH && !strcmp(abbr, off)))
+    snprintf(out, n, "%s", off);
+  else if (s.tz_label == TZ_LABEL_STANDARD) snprintf(out, n, "%s", abbr);
+  else snprintf(out, n, "%s %s", abbr, off);
+}
+
 void date_line(char* out, size_t n, const Civil& l, int64_t utc, bool with_ampm) {
-  char tz[16], t[8];
+  char tz[24], t[8];
   const char* ampm;
-  fmt_offset(tz, sizeof tz, settings().utc_offset_min + (local_dst_now(utc) ? 60 : 0));
+  zone_label(tz, sizeof tz, utc);
   fmt_time(t, sizeof t, &ampm, l);
   snprintf(out, n, "%s%s%s %d %s %d  %s", with_ampm ? ampm : "", with_ampm && *ampm ? "  " : "",
            WEEKDAY_SHORT[l.weekday], l.day, MONTH_SHORT[l.month - 1], l.year, tz);
@@ -234,7 +250,10 @@ class TimeEditor {
 };
 
 // Digit layout is last: it is shown only in developer mode (D031), so the list is cut short.
-enum ClockItem : uint8_t { CI_DISPLAY, CI_ZONE, CI_DST, CI_24H, CI_BATTERY, CI_SET, CI_LAYOUT, CI_COUNT };
+enum ClockItem : uint8_t { CI_DISPLAY, CI_ZONE, CI_LABEL, CI_24H, CI_BATTERY, CI_SET, CI_LAYOUT, CI_COUNT };
+// Clock settings > Time zone (D046): the named zones, then Other's offset and DST switch.
+constexpr uint8_t ZI_NAMED = TZ_ZONE_COUNT - 1;          // rows 0..ZI_NAMED-1 = TZ_ZONES[1..]
+constexpr uint8_t ZI_OTHER = ZI_NAMED, ZI_OTHER_DST = ZI_NAMED + 1, ZI_COUNT = ZI_NAMED + 2;
 uint8_t clock_items() { return settings().developer ? CI_COUNT : CI_LAYOUT; }
 
 // Clock settings > Digit layout: a live preview of the time face. Turn changes the
@@ -269,6 +288,7 @@ class ClockMode : public Mode {
         if (e == Event::TurnCW || e == Event::TurnCCW) { gear_shown_ = true; return true; }
         if (e == Event::Click && gear_shown_) { page_ = Page::Settings; sel_ = 0; editing_zone_ = false; return true; }
         return false;  // Click without gear and Action: next display mode; Back: Home
+      case Page::Zone: return zone_event(e);
       case Page::Settings: return settings_event(e);
       case Page::Layout: return layout_event(e);
       case Page::SetTime: {
@@ -311,6 +331,7 @@ class ClockMode : public Mode {
         if (gear_shown_) draw::gear(c, true);
         break;
       case Page::Settings: render_settings(c); break;
+      case Page::Zone: render_zone(c); break;
       case Page::SetTime: editor_.render(c); break;
       case Page::Layout: render_layout(c); break;
     }
@@ -323,7 +344,7 @@ class ClockMode : public Mode {
   }
 
  private:
-  enum class Page : uint8_t { Face, Settings, SetTime, Layout };
+  enum class Page : uint8_t { Face, Settings, SetTime, Layout, Zone };
  public:
   bool takes_hold() const override { return page_ == Page::Layout && lf_ == LF_RESET; }
  private:
@@ -426,21 +447,18 @@ class ClockMode : public Mode {
     Settings& s = settings();
     bool turn = e == Event::TurnCW || e == Event::TurnCCW;
     int d = e == Event::TurnCW ? 1 : -1;
-    if (editing_zone_) {  // turn changes the offset in 30 min steps; click or Back confirms
-      if (turn) {
-        int v = s.utc_offset_min + d * 30;
-        if (v >= UTC_OFFSET_MIN && v <= UTC_OFFSET_MAX) s.utc_offset_min = v;
-      } else if (e == Event::Click || e == Event::Back) editing_zone_ = false;
-      return true;
-    }
     if (turn) {
       int v = sel_ + d;
       if (v >= 0 && v < clock_items()) sel_ = v;
     } else if (e == Event::Click) {
       switch (sel_) {
         case CI_DISPLAY: s.clock_display = (s.clock_display + 1) % 4; break;
-        case CI_ZONE: editing_zone_ = true; break;
-        case CI_DST: s.us_dst = !s.us_dst; break;
+        case CI_ZONE:
+          page_ = Page::Zone;
+          editing_zone_ = false;
+          zone_sel_ = s.tz_zone ? s.tz_zone - 1 : ZI_OTHER;
+          break;
+        case CI_LABEL: s.tz_label = (s.tz_label + 1) % TZ_LABEL_COUNT; break;
         case CI_24H: s.clock_24h = !s.clock_24h; break;
         case CI_BATTERY: s.clock_battery = !s.clock_battery; break;
         case CI_LAYOUT: page_ = Page::Layout; lf_ = 0; break;
@@ -467,8 +485,8 @@ class ClockMode : public Mode {
     char z[16];
     fmt_offset(z, sizeof z, s.utc_offset_min);
     snprintf(lines[CI_DISPLAY], 40, "Display: %s", DISPLAY_NAMES[s.clock_display % 4]);
-    snprintf(lines[CI_ZONE], 40, editing_zone_ ? "Time zone: < %s >" : "Time zone: %s", z);
-    snprintf(lines[CI_DST], 40, "US daylight saving: %s", s.us_dst ? "on" : "off");
+    snprintf(lines[CI_ZONE], 40, "Time zone: %s", s.tz_zone ? TZ_ZONES[s.tz_zone].name : z);
+    snprintf(lines[CI_LABEL], 40, "Zone label: %s", TZ_LABEL_NAMES[s.tz_label % TZ_LABEL_COUNT]);
     snprintf(lines[CI_24H], 40, "Clock: %s", s.clock_24h ? "24 h" : "12 h");
     snprintf(lines[CI_BATTERY], 40, "Show battery: %s", s.clock_battery ? "yes" : "no");
     snprintf(lines[CI_SET], 40, "Set time");
@@ -477,12 +495,63 @@ class ClockMode : public Mode {
     for (uint8_t i = 0; i < CI_COUNT; i++) items[i] = lines[i];
     draw::title(c, "Clock settings");
     draw::menu(c, items, clock_items(), sel_, 60);
-    if (editing_zone_) draw::text_centered(c, "turn to change, click when done", 270, draw::FONT_SMALL);
+  }
+
+  // Clock settings > Time zone (D046). Click a named zone to choose it and go back; Other
+  // edits the offset with the dial (30 min steps, click when done); Other US DST toggles.
+  bool zone_event(Event e) {
+    Settings& s = settings();
+    bool turn = e == Event::TurnCW || e == Event::TurnCCW;
+    int d = e == Event::TurnCW ? 1 : -1;
+    if (editing_zone_) {
+      if (turn) {
+        int v = s.utc_offset_min + d * 30;
+        if (v >= UTC_OFFSET_MIN && v <= UTC_OFFSET_MAX) s.utc_offset_min = v;
+      } else if (e == Event::Click || e == Event::Back) editing_zone_ = false;
+      return true;
+    }
+    if (turn) {
+      int v = zone_sel_ + d;
+      if (v >= 0 && v < ZI_COUNT) zone_sel_ = v;
+    } else if (e == Event::Click) {
+      if (zone_sel_ < ZI_NAMED) {
+        s.tz_zone = zone_sel_ + 1;
+        s.utc_offset_min = TZ_ZONES[s.tz_zone].offset_min;
+        s.us_dst = TZ_ZONES[s.tz_zone].us_dst;
+        page_ = Page::Settings;
+      } else if (zone_sel_ == ZI_OTHER) {
+        s.tz_zone = 0;
+        editing_zone_ = true;
+      } else {
+        s.tz_zone = 0;
+        s.us_dst = !s.us_dst;
+      }
+    } else if (e == Event::Back) {
+      page_ = Page::Settings;
+    }
+    return true;
+  }
+  void render_zone(GFXcanvas1& c) {
+    const Settings& s = settings();
+    static char lines[ZI_COUNT][40];
+    for (uint8_t i = 0; i < ZI_NAMED; i++)
+      snprintf(lines[i], 40, "%s%s", TZ_ZONES[i + 1].name, s.tz_zone == i + 1 ? "  *" : "");
+    char z[16];
+    fmt_offset(z, sizeof z, s.utc_offset_min);
+    if (editing_zone_) snprintf(lines[ZI_OTHER], 40, "Other: < %s >", z);
+    else snprintf(lines[ZI_OTHER], 40, "Other: %s%s", s.tz_zone ? "UTC offset" : z, s.tz_zone ? "" : "  *");
+    snprintf(lines[ZI_OTHER_DST], 40, "Other US DST: %s", s.us_dst ? "on" : "off");
+    const char* items[ZI_COUNT];
+    for (uint8_t i = 0; i < ZI_COUNT; i++) items[i] = lines[i];
+    draw::title(c, "Time zone");
+    draw::menu(c, items, ZI_COUNT, zone_sel_, 60);
+    if (editing_zone_) draw::text_centered(c, "turn to change, click when done", 286, draw::FONT_SMALL);
   }
 
   int64_t last_minute_ = -1;
   uint32_t last_poll_ = 0, last_input_ = 0;
   bool hour_changed_ = false, gear_shown_ = false, editing_zone_ = false;
+  uint8_t zone_sel_ = 0;
   Page page_ = Page::Face;
   uint8_t sel_ = 0;
   TimeEditor editor_;

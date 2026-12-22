@@ -53,7 +53,10 @@ struct Settings {
   // Clock digit layout (Clock settings > Digit layout, 0.9.12). clock_layout_set 0 = the
   // built-in defaults (180, 70, 25, 20, 30: Alec's tuning, 0.9.14); 1 = the five values below.
   uint8_t clock_layout_set, clock_h, clock_w, clock_gap, clock_cgap, clock_edge;
-  uint8_t reserved[4];       // room to grow without a version bump (must stay zero)
+  // 0.9.56 (D046), taken from reserved (0 = the old behaviour): tz_zone indexes TZ_ZONES
+  // (tz.h), 0 = Other (utc_offset_min and us_dst as set by hand); tz_label: TzLabel, 0 = UTC.
+  uint8_t tz_zone, tz_label;
+  uint8_t reserved[2];       // room to grow without a version bump (must stay zero)
   // Version 2 (0.9.16): AM / PM mark on the clock (Digit layout editor). ampm_set 0 = the
   // built-in defaults. x, y: from the last digit's bottom-right corner to the letters'
   // top-left (px, may be negative); w, h: each letter's box; sp: gap between the letters.
@@ -77,9 +80,9 @@ struct Settings {
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its
-// own (simulations: Life timeout; battery test: never). Menu order 1, 2, 5, 10, 30; the
+// own (simulations: Life timeout; battery test: never). Menu order 1, 2, 4, 8, 16, 32; the
 // stored code is shifted so 0 means 2 min.
-constexpr uint8_t STANDBY_AFTER_MIN[] = {1, 2, 5, 10, 30};
+constexpr uint8_t STANDBY_AFTER_MIN[] = {1, 2, 4, 8, 16, 32};  // D046
 constexpr uint8_t STANDBY_AFTER_COUNT = sizeof STANDBY_AFTER_MIN;
 inline uint8_t standby_after_min(uint8_t code) { return STANDBY_AFTER_MIN[(code + 1) % STANDBY_AFTER_COUNT]; }
 
