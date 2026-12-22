@@ -137,11 +137,14 @@ uint8_t& menu_first(const char* key) {
   return w.first;
 }
 
-// Items shown from `first` with `fit` rows: rows used by arrows do not hold items.
+// Items shown from `first` with `fit` rows: rows used by arrows do not hold items. An arrow
+// only stands for two or more hidden items (Alec, 0.9.58): if a single item would hide behind
+// it, that row shows the item instead. So `first` is never 1, and a down arrow always hides
+// at least two.
 uint8_t menu_cap(uint8_t n, uint8_t fit, uint8_t first) {
-  uint8_t cap = fit - (first > 0 ? 1 : 0);
-  if (first + cap < n) cap--;  // a down arrow takes the bottom row
-  return cap;
+  uint8_t rows = fit - (first > 0 ? 1 : 0);
+  if (n - first <= rows) return n - first;  // the rest fits: no down arrow
+  return rows - 1;                          // a down arrow takes the bottom row
 }
 
 void arrow(GFXcanvas1& c, int16_t cx, int16_t cy, bool up) {
@@ -161,8 +164,10 @@ void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t t
     if (f >= n) f = 0;
     if (sel < 0) sel = 0;
     if (sel >= n) sel = n - 1;
-    while (sel < f) f--;                                // up past the top item
-    while (sel >= f + menu_cap(n, fit, f) && f + 1 < n) f++;  // down past the bottom item
+    if (f == 1) f = 0;
+    while (sel < f) { f--; if (f == 1) f = 0; }  // up past the top item
+    while (sel >= f + menu_cap(n, fit, f) && f + 1 < n) { f++; if (f == 1) f = 2; }  // down past the bottom
+
     first = f;
   }
   const bool up = first > 0;
