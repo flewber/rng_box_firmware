@@ -9,6 +9,7 @@
 #include "settings.h"
 #include "timeutil.h"
 #include "unlock.h"
+#include "welcome.h"
 
 namespace {
 enum class Screen : uint8_t { Home, RngMenu, ModePage, Settings, SimMenu };
@@ -91,6 +92,8 @@ bool rtc_ok = false;
 bool standby_armed = false;  // software standby wakes only after all buttons were released
 Screen unlock_return = Screen::Home;  // where the unlock code (or About) page goes back to
 bool relock_open = false;    // Settings > Convert to locked demo mode: the confirm pop-up
+bool controls_open = false;  // D054: the first-use controls page is up (only a dial click closes it)
+void show_splash();
 uint8_t relock_sel = 0;
 
 // ---------- standby screens ----------
@@ -219,6 +222,7 @@ void enter_storage() {
 // ---------- navigation ----------
 
 void go(Screen s) {
+  controls_open = false;
   picker_open = false;
   after_open = false;
   full_open = false;
@@ -261,6 +265,39 @@ void run_action() {
   open_mode(mode_for_action(s.default_action));
 }
 
+// First-use welcome (D054): in locked demo mode, until the controls page has been closed
+// once, the first input shows the splash and then the controls page. Convert to locked demo
+// mode (and the bench U command) arms it again.
+bool welcome_due() { return unlock::level() == 0 && !settings().welcome_seen; }
+
+void start_welcome() {
+  Serial.println("[ui] first-use welcome");
+  go(Screen::Home);
+  home_sel = 0;
+  show_splash();
+  controls_open = true;
+  pending_hint = Refresh::Full;
+  dirty = true;
+}
+
+// The controls page takes only a dial click (it teaches the click); Action held still
+// goes to standby. True if it took the event.
+bool controls_event(Event e) {
+  if (controls_open) {
+    if (e == Event::ActionHold) return false;
+    if (e == Event::Click) {
+      settings().welcome_seen = 1;
+      settings_save();
+      go(Screen::Home);
+      pending_hint = Refresh::Full;
+    }
+    return true;
+  }
+  if (!welcome_due()) return false;
+  start_welcome();
+  return true;
+}
+
 void wake(WakeSource w) {
   phase = Phase::Awake;
   last_input_ms = millis();
@@ -268,7 +305,8 @@ void wake(WakeSource w) {
     rtc_scratch_write(0);  // panel content unknown if power is lost while awake
     rtc_clear_alarm_flags();
   }
-  if (w == WakeSource::Action) run_action();
+  if (welcome_due() && (w == WakeSource::Dial || w == WakeSource::Action || w == WakeSource::Back)) start_welcome();
+  else if (w == WakeSource::Action) run_action();
   else go(Screen::Home);
   dirty = true;
 }
@@ -424,6 +462,7 @@ bool relock_event(Event e) {
 }
 
 void handle(Event e) {
+  if (controls_event(e)) return;
   if (e == Event::Hold) {  // D006: dial hold = Home, from anywhere, unless the page uses it
     if (screen == Screen::ModePage && mode(cur_mode).takes_hold()) {
       mode(cur_mode).on_event(e);
@@ -524,6 +563,7 @@ void handle(Event e) {
 }
 
 void render(GFXcanvas1& c) {
+  if (controls_open) { welcome::draw_controls(c); return; }
   draw::clear(c);
   switch (screen) {
     case Screen::Home: {
@@ -607,7 +647,7 @@ void standby_poll() {
 
 // Startup splash (D017, D035): the emblem and "Created by Alec", for 3 s, on a cold boot
 // (power on: battery connected or back from empty, or the power button) once the box is
-// fully unlocked.
+// fully unlocked; and first on the first-use welcome in locked demo mode (D054).
 void show_splash() {
   GFXcanvas1& c = display_canvas();
   draw::clear(c);
@@ -663,7 +703,8 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //   G           T036: 4-grey test frame (bands, names, checkerboard strip); prints its time
 //   H           T036: a partial update on top (a black box in the middle) to see whether
 //               grey pixels the partial does not touch keep their grey
-//   U           bench preview of locked demo mode: unlock level 0, developer mode stays on
+//   U           bench preview of locked demo mode: unlock level 0, developer mode stays on,
+//               first-use welcome armed (D054)
 //   W           0.9.54 watchdog test: hang with interrupts off; the chip must reboot within 8 s
 //   T<unix>     0.9.61: set the RTC to this Unix time (UTC), e.g. from a synced laptop clock
 // All of them work only with developer mode on (D031); otherwise input is read and dropped.
@@ -711,8 +752,9 @@ static Event serial_debug() {
       }
       case 'U':
         settings().unlocked_mask = 0;
+        settings().welcome_seen = 0;  // D054: the next input shows the first-use welcome
         settings_save();
-        Serial.println("[ui] bench: unlock level 0, developer mode kept on");
+        Serial.println("[ui] bench: unlock level 0, developer mode kept on, welcome armed");
         go(Screen::Home);
         break;
       case 'r': return Event::TurnCW;

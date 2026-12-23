@@ -78,6 +78,8 @@ struct Settings {
                               // via standby_after_min(); 0 = 2 min (default; older settings read 0)
   uint8_t standby_full;       // 0.9.63 (D052): Settings > Standby full refresh, index into
                               // STANDBY_FULL_MIN; 0 = 10 min (default; older settings read 0)
+  uint8_t welcome_seen;       // 0.9.65 (D054): 1 = the first-use controls page was closed; 0 = show the
+                              // splash and controls page on the first input while locked (default)
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its

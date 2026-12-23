@@ -63,6 +63,7 @@ void sanitize(Settings& s) {
   if (s.developer > 1) s.developer = 0;
   if (s.fire_firewall > 1) s.fire_firewall = 0;
   if (s.fire_loop > 1) s.fire_loop = 0;
+  if (s.welcome_seen > 1) s.welcome_seen = 0;
   if (s.standby_after >= STANDBY_AFTER_COUNT) s.standby_after = 0;
   if (s.standby_full >= STANDBY_FULL_COUNT) s.standby_full = 0;
   if (s.tz_label >= TZ_LABEL_COUNT) s.tz_label = 0;

@@ -118,6 +118,7 @@ void relock() {
   Settings& s = settings();
   s.unlocked_mask = 0;
   s.developer = 0;
+  s.welcome_seen = 0;  // D054: the first input after this shows the splash and controls page
   // Nothing may point at a locked page.
   if (s.default_action != DefaultAction::Coin && s.default_action != DefaultAction::Dice)
     s.default_action = DefaultAction::Coin;
