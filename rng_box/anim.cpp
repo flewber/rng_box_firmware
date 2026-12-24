@@ -662,6 +662,8 @@ const char* info(uint8_t i) { return i < COUNT ? INFO[i] : ""; }
 
 bool take_full_request() { bool r = full_request; full_request = false; return r; }
 
+uint32_t settled_ms() { return done_at ? millis() - done_at : 0; }
+
 bool has_settings(uint8_t i) { return i < COUNT; }  // D066: every simulation has its own settings page
 
 void start(uint8_t i) {

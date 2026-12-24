@@ -136,6 +136,8 @@ class UnlockMode : public Mode {
     if (page_ != Page::Xmas) return false;
     bool hint_off = hint_until_ && (int32_t)(now - hint_until_) >= 0;
     if (hint_off) hint_until_ = 0;
+    // D093: once the maze has not changed for 3 s, the greeting is done: the main menu.
+    if (anim::settled_ms() >= XMAS_DONE_MS) { finished_ = true; return true; }
     return anim::frame(6) || hint_off;
   }
   bool takes_hold() const override { return page_ == Page::Xmas; }
@@ -215,7 +217,7 @@ class UnlockMode : public Mode {
   const char* hint_ = nullptr;
   uint8_t lvl_ = 0;
   bool finished_ = false, went_full_ = false, unlocked_ = false;
-  static constexpr uint32_t HINT_MS = 6000;
+  static constexpr uint32_t HINT_MS = 6000, XMAS_DONE_MS = 3000;
   uint32_t hint_until_ = 0;
   bool xmas_full_ = false;
 };

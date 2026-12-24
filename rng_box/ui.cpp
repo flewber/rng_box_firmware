@@ -1040,6 +1040,11 @@ void ui_loop() {
     if (phase == Phase::Standby) return;
   }
   if (screen == Screen::ModePage && mode(cur_mode).tick(now)) dirty = true;
+  // D093: a page can finish on its own (the Merry Christmas greeting after the last code).
+  if (screen == Screen::ModePage && cur_mode == ModeId::Unlock && mode(cur_mode).finished()) {
+    if (unlock_mode_unlocked_all() || unlock_mode_unlocked_any()) { home_sel = 0; go(Screen::Home); }
+    else go(unlock_return);
+  }
   storage_tick(now);
   if (phase == Phase::Standby) return;
   // USB plugged in or out: redraw a menu screen so the icon's bolt and level follow
