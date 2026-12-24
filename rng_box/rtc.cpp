@@ -85,9 +85,14 @@ bool rtc_time_valid() {
   return rd(REG_STAT, &s, 1) && !(s & STAT_OSF);
 }
 
+// D092 (0.9.92): A2F only counts with A2IE on. The Alarm 2 registers always match every
+// minute (the minute alarm and the switch-off mark both keep A2M2..A2M4 set), so A2F sets
+// every minute even with A2IE off. With A2IE off the alarm cannot have pulled SQW (no wake),
+// yet a SHIM power-on a minute or more after switch-off read A2F and was taken for a minute
+// tick: with the intro due that powered off without drawing (Alec, 2026-12-24).
 bool rtc_alarm2_fired() {
-  uint8_t s;
-  return rd(REG_STAT, &s, 1) && (s & STAT_A2F);
+  uint8_t s, ctrl;
+  return rd(REG_STAT, &s, 1) && (s & STAT_A2F) && rd(REG_CTRL, &ctrl, 1) && (ctrl & 0x02);
 }
 
 void rtc_clear_alarm_flags() {
