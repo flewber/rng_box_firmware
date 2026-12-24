@@ -46,10 +46,10 @@ constexpr int8_t LIFE = -1;
 struct SimEntry { int8_t anim; Feature need; };
 const SimEntry SIMS[] = {
     {3, Feature::CrystalGrowth}, {0, Feature::DayNight}, {5, Feature::ForestFire}, {LIFE, Feature::Life},
-    {4, Feature::MazeSolve},     {2, Feature::MazeRule}, {6, Feature::MazeRule}, {1, Feature::Seeds},
+    {4, Feature::MazeSolve},     {2, Feature::MazeRule}, {1, Feature::Seeds}, {7, Feature::Seeds},  // 7 Stock ticker (D074)
 };
 constexpr uint8_t SIM_COUNT = sizeof SIMS / sizeof SIMS[0];
-static_assert(SIM_COUNT == 1 + anim::COUNT, "every animation in the Simulations menu");
+static_assert(SIM_COUNT == anim::COUNT, "every animation but Merry Christmas (a demo, D073), plus Life");
 
 // RNG menu entries that need an unlock (Coin flip and Roll dice never do, D035).
 bool rng_locked(uint8_t i) {

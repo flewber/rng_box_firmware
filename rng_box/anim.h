@@ -5,7 +5,7 @@
 #include <Adafruit_GFX.h>
 
 namespace anim {
-constexpr uint8_t COUNT = 7;  // 6: Merry Christmas (D071)
+constexpr uint8_t COUNT = 8;  // 6: Merry Christmas (a demo, D073), 7: Stock ticker (D074)
 const char* title(uint8_t i);            // menu line
 const char* caption(uint8_t i);          // one line shown for a few seconds at the start
 const char* info(uint8_t i);             // info page text: the rule, how cells are made (T032)

@@ -96,6 +96,10 @@ struct Settings {
   uint8_t sim_dead_edges[3];  // 1 = cells past the edge are dead (0: borders loop round)
   uint8_t sim_flip_idx[3];    // index into LIFE_FLIP_PER100; 0 = off
   uint8_t sim_timeout_xmas;   // 0.9.74 (D071): Standby after for Merry Christmas (anim 6), coded as sim_timeout
+  // 0.9.76 (D074): Stock ticker (anim 7). 0 = default for each.
+  uint8_t ticker_speed;       // index into TICKER_STEP_MS; 0 = as fast as the panel goes
+  uint8_t ticker_len;         // code into TICKER_LEN: index (code + 2) % 5; 0 = 100 generations
+  uint8_t sim_timeout_ticker; // Standby after, coded as sim_timeout
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its
@@ -122,6 +126,13 @@ constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // 
 // Random cell flips, in flips per 100 generations: off, 1/100 gens, 1/10, 1/gen, 3/gen, 10/gen
 constexpr uint16_t LIFE_FLIP_PER100[] = {0, 1, 10, 100, 300, 1000};
 constexpr uint8_t LIFE_TIMEOUT_COUNT = sizeof LIFE_TIMEOUT_MIN / sizeof LIFE_TIMEOUT_MIN[0];
+// D074 Stock ticker: time between generations (0 = every panel update), history lengths.
+constexpr uint32_t TICKER_STEP_MS[] = {0, 1000, 2000, 5000, 10000, 30000, 60000};
+constexpr uint8_t TICKER_SPEED_COUNT = sizeof TICKER_STEP_MS / sizeof TICKER_STEP_MS[0];
+constexpr uint16_t TICKER_LEN[] = {25, 50, 100, 200, 400};
+constexpr uint8_t TICKER_LEN_COUNT = sizeof TICKER_LEN / sizeof TICKER_LEN[0];
+inline uint8_t ticker_len_idx(uint8_t code) { return (code + 2) % TICKER_LEN_COUNT; }
+inline uint8_t ticker_len_code(uint8_t idx) { return (idx + TICKER_LEN_COUNT - 2) % TICKER_LEN_COUNT; }
 constexpr uint8_t LIFE_FLIP_COUNT = sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0];
 // D066: a simulation's Standby after, stored shifted so 0 = 8 min (index 3).
 inline uint8_t sim_timeout_idx(uint8_t code) { return (code + 3) % LIFE_TIMEOUT_COUNT; }

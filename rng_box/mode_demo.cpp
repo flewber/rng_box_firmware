@@ -13,13 +13,16 @@
 #include "draw.h"
 #include "life_core.h"
 #include "modes.h"
+#include "anim.h"
 
 namespace {
 using namespace life;
 
 constexpr uint32_t HOLD_START_MS = 2000, HOLD_REVEAL_MS = 5000;
 constexpr uint32_t MAX_GEN = 400;
-constexpr uint8_t TOTAL = LIFE_DEMO_COUNT;
+// D073 (Alec, 2026-12-24): the last row is Merry Christmas (anim 6, the T045 plate-halo
+// maze around the greeting), played here rather than in the Simulations menu.
+constexpr uint8_t XMAS_ROW = LIFE_DEMO_COUNT, TOTAL = LIFE_DEMO_COUNT + 1;
 
 Grid g_a, g_b, g_c;  // current, previous, the one before (period 2 check)
 
@@ -57,6 +60,7 @@ class DemoMode : public Mode {
   void generate() override { start(); }
 
   bool tick(uint32_t now) override {
+    if (playing_ && sel_ == XMAS_ROW) return now >= hold_until_ && anim::frame(6);
     if (!playing_ || ended_) return false;
     if (now < hold_until_) return false;
     if (gen_ >= MAX_GEN) { finish(now, false); return true; }
@@ -78,10 +82,12 @@ class DemoMode : public Mode {
   void render(GFXcanvas1& c) override {
     if (!playing_) {
       const char* items[TOTAL];
-      for (uint8_t i = 0; i < TOTAL; i++) items[i] = LIFE_DEMOS[i].title;
+      for (uint8_t i = 0; i < LIFE_DEMO_COUNT; i++) items[i] = LIFE_DEMOS[i].title;
+      items[XMAS_ROW] = anim::title(6);
       draw::menu_page(c, "Demos", items, TOTAL, sel_);
       return;
     }
+    if (sel_ == XMAS_ROW) { anim::render(6, c); return; }
     const int px = geom_.px;
     for (int y = 0; y < geom_.h; y++)
       for (int x = 0; x < geom_.w; x++)
@@ -97,7 +103,8 @@ class DemoMode : public Mode {
   }
 
   Refresh refresh_hint() override {
-    Refresh r = full_next_ ? Refresh::Full : Refresh::NoFull;
+    const bool asked = anim::take_full_request();
+    Refresh r = full_next_ || asked ? Refresh::Full : Refresh::NoFull;
     full_next_ = false;
     return r;
   }
@@ -108,6 +115,15 @@ class DemoMode : public Mode {
 
  private:
   void start() {
+    if (sel_ == XMAS_ROW) {
+      anim::start(6);
+      ended_ = false;
+      playing_ = true;
+      full_next_ = true;
+      hold_until_ = millis() + HOLD_START_MS;
+      Serial.println("[demo] play Merry Christmas");
+      return;
+    }
     const LifeDemo& d = LIFE_DEMOS[sel_];
     geom_ = geom_for(d.px);
     cur_ = &g_a; old_ = &g_b; nxt_ = &g_c;

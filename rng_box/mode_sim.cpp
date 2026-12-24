@@ -132,17 +132,21 @@ class SimMode : public Mode {
   // Click toggles a true/false row or opens a pop-up (turn, click to choose, Back to close).
   // Back from the page saves; a change to the grid (cell size, borders, firewall, loop fire)
   // starts a new run, the rest apply to the run on screen.
-  enum Row : uint8_t { R_SIZE, R_WRAP, R_FLIPS, R_LOOP, R_FIREWALL, R_LIGHTNING, R_TIMEOUT };
+  enum Row : uint8_t { R_SIZE, R_WRAP, R_FLIPS, R_LOOP, R_FIREWALL, R_LIGHTNING, R_SPEED, R_LEN, R_TIMEOUT };
   static constexpr uint8_t SIZES[4] = {2, 4, 8, 16};
   static constexpr const char* FLIP_NAMES[6] = {"off", "1 per 100 gens", "1 per 10 gens", "1 per gen",
                                                 "3 per gen", "10 per gen"};
   bool rule() const { return sel_ < 3; }
   // Standby after code of this simulation (D066; Merry Christmas has its own byte, D071).
-  uint8_t& tcode() const { Settings& s = settings(); return sel_ < 6 ? s.sim_timeout[sel_] : s.sim_timeout_xmas; }
+  uint8_t& tcode() const {
+    Settings& s = settings();
+    return sel_ < 6 ? s.sim_timeout[sel_] : sel_ == 7 ? s.sim_timeout_ticker : s.sim_timeout_xmas;
+  }
   uint8_t rows(Row* out) const {
     uint8_t n = 0;
     if (rule()) { out[n++] = R_SIZE; out[n++] = R_WRAP; out[n++] = R_FLIPS; }
     if (sel_ == 5) { out[n++] = R_LOOP; out[n++] = R_FIREWALL; out[n++] = R_LIGHTNING; }
+    if (sel_ == 7) { out[n++] = R_SPEED; out[n++] = R_LEN; }  // D074 Stock ticker
     out[n++] = R_TIMEOUT;
     return n;
   }
@@ -154,11 +158,18 @@ class SimMode : public Mode {
     return rule() ? (uint32_t)cell_px() << 8 | s.sim_dead_edges[sel_]
                   : (uint32_t)s.fire_firewall << 1 | s.fire_loop;
   }
+  static void speed_text(char* out, size_t n, uint8_t i) {  // D074: time between generations
+    const uint32_t ms = TICKER_STEP_MS[i < TICKER_SPEED_COUNT ? i : 0];
+    if (!ms) snprintf(out, n, "every update");
+    else if (ms < 60000) snprintf(out, n, "1 per %lu s", (unsigned long)(ms / 1000));
+    else snprintf(out, n, "1 per min");
+  }
   static void timeout_text(char* out, size_t n, uint16_t t) {
     if (t >= 60) snprintf(out, n, "%u h", t / 60); else snprintf(out, n, "%u min", t);
   }
   int pop_count(Row r) const {
-    return r == R_SIZE ? 4 : r == R_FLIPS ? 6 : r == R_LIGHTNING ? N_LIGHTNING : LIFE_TIMEOUT_COUNT;
+    return r == R_SIZE ? 4 : r == R_FLIPS ? 6 : r == R_LIGHTNING ? N_LIGHTNING : r == R_SPEED ? TICKER_SPEED_COUNT
+           : r == R_LEN ? TICKER_LEN_COUNT : LIFE_TIMEOUT_COUNT;
   }
   int pop_value(Row r) const {
     const Settings& s = settings();
@@ -166,6 +177,8 @@ class SimMode : public Mode {
       case R_SIZE: for (int i = 0; i < 4; i++) if (SIZES[i] == cell_px()) return i; return 1;
       case R_FLIPS: return s.sim_flip_idx[sel_];
       case R_LIGHTNING: return s.fire_lightning - FIRE_LIGHTNING_MIN;
+      case R_SPEED: return s.ticker_speed;
+      case R_LEN: return ticker_len_idx(s.ticker_len);
       default: return sim_timeout_idx(tcode());
     }
   }
@@ -175,6 +188,8 @@ class SimMode : public Mode {
       case R_SIZE: s.sim_cell_px[sel_] = SIZES[i]; break;
       case R_FLIPS: s.sim_flip_idx[sel_] = i; break;
       case R_LIGHTNING: s.fire_lightning = FIRE_LIGHTNING_MIN + i; break;
+      case R_SPEED: s.ticker_speed = i; break;
+      case R_LEN: s.ticker_len = ticker_len_code(i); break;
       default: tcode() = sim_timeout_code(i); break;
     }
   }
@@ -185,7 +200,7 @@ class SimMode : public Mode {
     const uint8_t n = rows(r);
     static char lines[7][44];
     const char* items[7];
-    char tv[12];
+    char tv[16];
     for (uint8_t i = 0; i < n; i++) {
       switch (r[i]) {
         case R_SIZE: snprintf(lines[i], 44, "Cell size: %u px", cell_px()); break;
@@ -197,6 +212,8 @@ class SimMode : public Mode {
           if (s.fire_loop) snprintf(lines[i], 44, "Lightning: off");
           else snprintf(lines[i], 44, "Lightning: every %u gens", fire_lightning_gens(s.fire_lightning));
           break;
+        case R_SPEED: speed_text(tv, sizeof tv, s.ticker_speed); snprintf(lines[i], 44, "Speed: %s", tv); break;
+        case R_LEN: snprintf(lines[i], 44, "History length: %u gens", TICKER_LEN[ticker_len_idx(s.ticker_len)]); break;
         case R_TIMEOUT:
           timeout_text(tv, sizeof tv, LIFE_TIMEOUT_MIN[sim_timeout_idx(tcode())]);
           snprintf(lines[i], 44, "Standby after: %s", tv);
@@ -208,7 +225,7 @@ class SimMode : public Mode {
     snprintf(title, sizeof title, "%s settings", sel_ == 4 ? "Maze solve" : anim::title(sel_));
     draw::menu_page(c, title, items, n, row_, sel_ == 5 && s.fire_loop ? "Set by Induce loop fire" : nullptr);
     if (!popup_) return;
-    static char names[N_LIGHTNING > 9 ? N_LIGHTNING : 9][20];
+    static char names[9][20];
     const char* list[9];
     const Row pr = r[row_];
     const int pn = pop_count(pr);
@@ -217,6 +234,8 @@ class SimMode : public Mode {
         case R_SIZE: snprintf(names[i], 20, "%u px", SIZES[i]); break;
         case R_FLIPS: snprintf(names[i], 20, "%s", FLIP_NAMES[i]); break;
         case R_LIGHTNING: snprintf(names[i], 20, "%u gens", fire_lightning_gens(FIRE_LIGHTNING_MIN + i)); break;
+        case R_SPEED: speed_text(names[i], 20, i); break;
+        case R_LEN: snprintf(names[i], 20, "%u gens", TICKER_LEN[i]); break;
         default: timeout_text(names[i], 20, LIFE_TIMEOUT_MIN[i]); break;
       }
       list[i] = names[i];

@@ -141,6 +141,58 @@ void xmas_seed(life::Grid& g) {  // a 50% TRNG band, 2 cells wide, round the pla
     }
 }
 
+// ---------- 7: Stock ticker (D074, Alec 2026-12-24) ----------
+// A random walk: each generation one TRNG bit moves the value one step up or down. The
+// graph shows the last N generations (setting), newest at the right edge with an arrow
+// head along the last move; older points shift left and drop off. No axes; the height is
+// scaled to the lowest and highest visible value. Never ends.
+constexpr int TK_MAX = 400;
+int32_t tk[TK_MAX];   // ring buffer of values
+int tk_head = 0, tk_n = 0;
+int32_t tk_v = 0;
+uint32_t tk_last_ms = 0;
+void tk_push(int32_t v) { tk[tk_head] = v; tk_head = (tk_head + 1) % TK_MAX; if (tk_n < TK_MAX) tk_n++; }
+int32_t tk_at(int back) { return tk[(tk_head - 1 - back + 2 * TK_MAX) % TK_MAX]; }  // 0 = newest
+void ticker_start() { tk_head = tk_n = 0; tk_v = 0; tk_push(0); count = 0; tk_last_ms = millis(); }
+bool ticker_frame() {
+  const uint32_t every = TICKER_STEP_MS[settings().ticker_speed < TICKER_SPEED_COUNT ? settings().ticker_speed : 0];
+  if (every && millis() - tk_last_ms < every) return false;
+  tk_last_ms = millis();
+  tk_v += trng_bits(1) ? 1 : -1;
+  tk_push(tk_v);
+  count++;
+  return true;
+}
+void ticker_render(GFXcanvas1& c) {
+  const int W = c.width(), H = c.height();
+  const int L = TICKER_LEN[ticker_len_idx(settings().ticker_len)];
+  const int n = tk_n < L ? tk_n : L;
+  int32_t lo = tk_at(0), hi = lo;
+  for (int k = 1; k < n; k++) { const int32_t v = tk_at(k); if (v < lo) lo = v; if (v > hi) hi = v; }
+  // A minimum span (a tenth of the history, at least 8 steps), centred on the data, so the
+  // first few moves do not swing across the whole screen.
+  const int32_t span_min = L / 10 > 8 ? L / 10 : 8;
+  if (hi - lo < span_min) { const int32_t mid = lo + (hi - lo) / 2; lo = mid - span_min / 2; hi = lo + span_min; }
+  const float top = 24, bot = H - 40;  // clear of the name strip along the bottom
+  const float xt = W - 22, sp = (xt - 4) / (float)(L > 1 ? L - 1 : 1);
+  auto X = [&](int back) { return xt - back * sp; };
+  auto Y = [&](int32_t v) { return hi == lo ? (top + bot) / 2 : bot - (v - lo) * (bot - top) / (float)(hi - lo); };
+  for (int k = n - 1; k > 0; k--) {  // oldest to newest, 3 px thick
+    const int16_t x0 = (int16_t)X(k), y0 = (int16_t)Y(tk_at(k)), x1 = (int16_t)X(k - 1), y1 = (int16_t)Y(tk_at(k - 1));
+    static const int8_t OFF[5][2] = {{0, 0}, {0, 1}, {0, -1}, {1, 0}, {-1, 0}};
+    for (auto& o : OFF) c.drawLine(x0 + o[0], y0 + o[1], x1 + o[0], y1 + o[1], BLACK);
+  }
+  // Arrow head at the tip, along the last move (flat to the right before the first move).
+  float ux = 1, uy = 0;
+  if (n > 1) {
+    const float dx = sp, dy = Y(tk_at(0)) - Y(tk_at(1)), len = sqrtf(dx * dx + dy * dy);
+    ux = dx / len; uy = dy / len;
+  }
+  const float bx = xt, by = Y(tk_at(0)), ax = bx + ux * 16, ay = by + uy * 16;
+  c.fillTriangle((int16_t)ax, (int16_t)ay, (int16_t)(bx - uy * 9 - ux * 4), (int16_t)(by + ux * 9 - uy * 4),
+                 (int16_t)(bx + uy * 9 - ux * 4), (int16_t)(by - ux * 9 - uy * 4), BLACK);
+}
+
 uint8_t rule_index(const Rule& r) { return (uint8_t)(&r - RULES); }
 uint8_t rule_px(uint8_t i) { const uint8_t v = settings().sim_cell_px[i]; return v ? v : RULES[i].px; }
 
@@ -477,9 +529,9 @@ void fire_render(GFXcanvas1& c) {
 }
 
 const char* const TITLES[COUNT] = {RULES[0].title, RULES[1].title, RULES[2].title,
-                                   "Crystal growth", "Generate maze and solve", "Forest fire", XMAS.title};
+                                   "Crystal growth", "Generate maze and solve", "Forest fire", XMAS.title, "Stock ticker"};
 const char* const CAPS[COUNT - 3] = {"Crystal growth: random walkers stick",
-                                     "Maze: random carve, then flood fill solve", "Forest fire: grow, lightning, burn", ""};
+                                     "Maze: random carve, then flood fill solve", "Forest fire: grow, lightning, burn", "", ""};
 const char* const INFO[COUNT] = {
     // Day and Night
     "4 px cells and looping edges by default (gear: cell size, borders, random flips). Each generation, every cell counts its 8 "
@@ -542,6 +594,13 @@ const char* const INFO[COUNT] = {
     "neighbours, so the maze grows out from it.\n\n"
     "Start: a band two cells wide round the block, one hardware TRNG bit per cell. When "
     "the screen stops changing it is held 6 s, then a new maze grows.",
+    // Stock ticker
+    "A random walk drawn like a stock chart. Each generation one hardware TRNG bit moves "
+    "the line one step up or down, so it is a fair coin flip, not a price model.\n\n"
+    "The newest point is at the right edge, with an arrow along the last move; older ones "
+    "slide left and drop off. There are no axes: the height always fits the lowest and "
+    "highest point on screen.\n\n"
+    "Gear: speed (every update up to one a minute) and how many generations show. It never ends.",
 };
 }  // namespace
 
@@ -560,6 +619,7 @@ void start(uint8_t i) {
     case 4: maze_start(); break;
     case 5: fire_start(); break;
     case 6: rule_start(XMAS); break;
+    case 7: ticker_start(); break;
   }
 }
 
@@ -570,6 +630,7 @@ bool frame(uint8_t i) {
     case 4: return maze_frame();
     case 5: return fire_frame();
     case 6: return rule_frame();
+    case 7: return ticker_frame();
   }
   return false;
 }
@@ -577,7 +638,7 @@ bool frame(uint8_t i) {
 void meta(uint8_t i, char* out, size_t n) {
   char v[16];
   switch (i) {
-    case 0: case 1: case 2: case 6: draw::with_commas(v, sizeof v, count); snprintf(out, n, "gen %s", v); return;
+    case 0: case 1: case 2: case 6: case 7: draw::with_commas(v, sizeof v, count); snprintf(out, n, "gen %s", v); return;
     case 3: draw::with_commas(v, sizeof v, count); snprintf(out, n, "%s cells", v); return;
     case 4: snprintf(out, n, "%s", phase == MazePhase::Carve ? "carving" : phase == MazePhase::Flood ? "solving" : "solved"); return;
     case 5: draw::with_commas(v, sizeof v, fire_gen); snprintf(out, n, "gen %s", v); return;
@@ -592,6 +653,7 @@ void render(uint8_t i, GFXcanvas1& c) {
     case 4: maze_render(c); break;
     case 5: fire_render(c); break;
     case 6: rule_render(c); break;
+    case 7: ticker_render(c); break;
   }
 }
 }  // namespace anim

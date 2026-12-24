@@ -73,7 +73,10 @@ void sanitize(Settings& s) {
   for (auto& v : s.sim_dead_edges) if (v > 1) v = 0;
   for (auto& v : s.sim_flip_idx) if (v >= LIFE_FLIP_COUNT) v = 0;
   if (s.sim_timeout_xmas >= LIFE_TIMEOUT_COUNT) s.sim_timeout_xmas = 0;
-  if (s.default_action == DefaultAction::Sim && s.action_slot >= 7) s.default_action = DefaultAction::Coin;  // anim::COUNT
+  if (s.sim_timeout_ticker >= LIFE_TIMEOUT_COUNT) s.sim_timeout_ticker = 0;
+  if (s.ticker_speed >= TICKER_SPEED_COUNT) s.ticker_speed = 0;
+  if (s.ticker_len >= TICKER_LEN_COUNT) s.ticker_len = 0;
+  if (s.default_action == DefaultAction::Sim && (s.action_slot >= 8 || s.action_slot == 6)) s.default_action = DefaultAction::Coin;  // anim::COUNT
   if (s.standby_after >= STANDBY_AFTER_COUNT) s.standby_after = 0;
   if (s.standby_full >= STANDBY_FULL_COUNT) s.standby_full = 0;
   if (s.tz_label >= TZ_LABEL_COUNT) s.tz_label = 0;
