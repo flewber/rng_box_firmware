@@ -84,7 +84,7 @@ class SimMode : public Mode {
       const Settings& s = settings();
       static char rows[ROWS][40];
       snprintf(rows[R_LOOP], 40, "Induce loop fire: %s", s.fire_loop ? "true" : "false");
-      snprintf(rows[R_FIREWALL], 40, "Firewall: %s", s.fire_firewall || s.fire_loop ? "on" : "off");
+      snprintf(rows[R_FIREWALL], 40, "Firewall: %s", s.fire_firewall || s.fire_loop ? "true" : "false");
       if (s.fire_loop) snprintf(rows[R_LIGHTNING], 40, "Lightning: off");
       else snprintf(rows[R_LIGHTNING], 40, "Lightning: every %u gens", fire_lightning_gens(s.fire_lightning));
       const char* items[ROWS] = {rows[0], rows[1], rows[2]};

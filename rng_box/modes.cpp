@@ -1,4 +1,5 @@
 #include "modes.h"
+#include "anim.h"
 
 Mode& mode(ModeId id) {
   if (id == ModeId::Clock) return clock_mode();
@@ -20,12 +21,13 @@ ModeId mode_for_action(DefaultAction a) {
     case DefaultAction::TwoDiceRetired: return ModeId::Dice;
     case DefaultAction::Card: return ModeId::Card;
     case DefaultAction::OneInN: return ModeId::OneInN;
+    case DefaultAction::Sim: return ModeId::Sim;
     default: return ModeId::Life;
   }
 }
 
 const char* action_name(DefaultAction a, uint8_t slot) {
-  static char buf[24];
+  static char buf[40];
   switch (a) {
     case DefaultAction::Coin: return "flip a coin";
     case DefaultAction::BinaryCoinRetired: return "flip a coin";
@@ -33,7 +35,10 @@ const char* action_name(DefaultAction a, uint8_t slot) {
     case DefaultAction::TwoDiceRetired: return "roll dice";
     case DefaultAction::Card: return "pick a card";
     case DefaultAction::OneInN: return "pick 1 in N";
-    case DefaultAction::LifeNewSeed: return "start a new Life";
+    case DefaultAction::LifeNewSeed: return "start Game of Life";
+    case DefaultAction::Sim:
+      snprintf(buf, sizeof buf, "start %s", anim::title(slot));
+      return buf;
     default:
       snprintf(buf, sizeof buf, "load Life slot %X", slot & 0x0F);
       return buf;

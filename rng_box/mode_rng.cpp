@@ -9,6 +9,7 @@
 #include <Arduino.h>
 #include "digit_editor.h"
 #include "draw.h"
+#include <Fonts/FreeMonoBold12pt7b.h>
 #include "modes.h"
 
 void dice_roll(uint8_t out[6], uint8_t n);
@@ -78,6 +79,16 @@ class RngMode : public Mode {
   void enter() override {
     gear_until_ = 0;
     pop_open_ = false;
+    coin_page_ = false;
+    if (id_ == ModeId::Coin && !restored_) {  // D061: the kept history, once after power-on
+      restored_ = true;
+      const Settings& s = settings();
+      if (s.coin_keep) {
+        hist_ = (uint64_t)s.coin_hist_hi << 32 | s.coin_hist_lo;
+        hist_len_ = s.coin_hist_len;
+        count_ = s.coin_count;
+      }
+    }
     gear_focus_ = false;
     editing_ = false;
     generate();
@@ -89,6 +100,8 @@ class RngMode : public Mode {
         const uint32_t prev = a_;
         a_ = trng_uniform(2);
         coin_plan(prev);
+        hist_ = hist_ << 1 | (a_ & 1);  // D061: newest flip in bit 0
+        if (hist_len_ < 64) hist_len_++;
         break;
       }
       case ModeId::Dice: {
@@ -135,7 +148,23 @@ class RngMode : public Mode {
     rendered_ = false;
     return true;
   }
+  // D061: keep the history (if set) when leaving the page; flash is written only on change.
+  void leave() override {
+    if (id_ != ModeId::Coin) return;
+    Settings& s = settings();
+    if (s.coin_keep) {
+      s.coin_hist_lo = (uint32_t)hist_;
+      s.coin_hist_hi = (uint32_t)(hist_ >> 32);
+      s.coin_hist_len = hist_len_;
+      s.coin_count = count_;
+    } else {
+      s.coin_hist_lo = s.coin_hist_hi = s.coin_count = 0;
+      s.coin_hist_len = 0;
+    }
+    settings_save();
+  }
   bool on_event(Event e) override {
+    if (id_ == ModeId::Coin && coin_page_) return coin_page_event(e);
     if (id_ == ModeId::Coin || id_ == ModeId::Dice) return gear_event(e);
     if (id_ != ModeId::OneInN) return false;
     if (editing_) {
@@ -177,6 +206,7 @@ class RngMode : public Mode {
       editor_.render(c, "Set N", hint);
       return;
     }
+    if (coin_page_) { render_coin_page(c); return; }
     draw::title(c, title());
     char buf[40];
     switch (id_) {
@@ -194,13 +224,18 @@ class RngMode : public Mode {
         break;
       }
     }
-    if (id_ == ModeId::Coin || id_ == ModeId::Dice) render_gear(c);
+    if (id_ == ModeId::Coin) {
+      render_coin_lines(c);
+      render_gear(c);  // over the history if need be, only while it shows
+      return;
+    }
+    if (id_ == ModeId::Dice) render_gear(c);
     if (id_ == ModeId::Dice && dice_n() > 1) {  // total of the dice
       unsigned t = 0;
       for (uint8_t i = 0; i < dice_n(); i++) t += dice_[i];
-      snprintf(buf, sizeof buf, "draw %lu, total %u", (unsigned long)count_, t);
+      snprintf(buf, sizeof buf, "roll %lu, total %u", (unsigned long)count_, t);
     } else
-      snprintf(buf, sizeof buf, "draw %lu", (unsigned long)count_);  // shows a repeat is a new draw
+      snprintf(buf, sizeof buf, "%s %lu", id_ == ModeId::Dice ? "roll" : "draw", (unsigned long)count_);  // shows a repeat is a new draw
     draw::text_at(c, buf, 12, 288, draw::FONT_SMALL);
   }
 
@@ -278,7 +313,7 @@ class RngMode : public Mode {
 
   void render_coin(GFXcanvas1& c) {
     rendered_ = true;
-    const int16_t cx = c.width() / 2, cy = 162;
+    const int16_t cx = c.width() / 2, cy = coin_two_lines() ? 152 : 162;  // D061: room for two lines
     const CoinFrame& f = coin_n_ == 1 ? COIN_SEQ[COIN_FRAMES - 1] : COIN_SEQ[frame_ < coin_n_ ? frame_ : coin_n_ - 1];
     static GFXcanvas1 face(2 * COIN_R + 1, 2 * COIN_R + 1);
     coin_face(face, a_ & 1);
@@ -460,12 +495,104 @@ class RngMode : public Mode {
     }
     if (turn) { gear_until_ = millis() + GEAR_MS; if (!gear_until_) gear_until_ = 1; return true; }
     if (e == Event::Click && gear_until_) {
+      if (id_ == ModeId::Coin) {  // D061: its own settings page
+        coin_page_ = true;
+        coin_row_ = 0;
+        gear_until_ = 0;
+        frame_ = coin_n_ ? coin_n_ - 1 : 0;  // no flip frames under the page
+        return true;
+      }
       pop_open_ = true;
       pop_sel_ = pop_current();
       return true;
     }
     return false;  // click without the gear, or Action: flip; Back: the menu
   }
+  // ---- Coin flip (D061): settings page, flip count and history lines ----
+  static constexpr uint8_t CR_FACE = 0, CR_COUNT = 1, CR_HIST = 2, CR_KEEP = 3, CR_ROWS = 4;
+  static constexpr int16_t COUNT_MAX_W = 130;  // left of the coin even when it is raised
+  bool coin_two_lines() const { return !settings().coin_count_off && settings().coin_history; }
+  void render_coin_lines(GFXcanvas1& c) const {
+    const Settings& s = settings();
+    const int16_t H = c.height();
+    if (s.coin_history && hist_len_) {
+      // Monospaced, oldest left, newest right; only as many as fit (gear may cover the end).
+      c.setFont(&FreeMonoBold12pt7b);
+      const int16_t adv = 14, fit = (c.width() - 24) / adv;
+      const int n = hist_len_ < fit ? hist_len_ : fit;
+      const bool bin = s.coin_style == COIN_BINARY;
+      char h[40];
+      for (int i = 0; i < n; i++) {
+        const bool heads = (hist_ >> (n - 1 - i)) & 1;
+        h[i] = bin ? (heads ? '1' : '0') : (heads ? 'H' : 'T');
+      }
+      h[n] = 0;
+      draw::text_at(c, h, 12, H - 10, &FreeMonoBold12pt7b);
+    }
+    if (s.coin_count_off) return;
+    char n[16], buf[24];
+    draw::with_commas(n, sizeof n, count_);
+    snprintf(buf, sizeof buf, "flip %s", n);
+    const int16_t y = s.coin_history ? H - 36 : H - 12;
+    int16_t bx, by;
+    uint16_t bw, bh;
+    c.setFont(draw::FONT_SMALL);
+    c.getTextBounds(buf, 0, 0, &bx, &by, &bw, &bh);
+    const GFXfont* f = draw::FONT_SMALL;
+    if (bx + (int16_t)bw > COUNT_MAX_W) {
+      f = draw::FONT_TINY;
+      c.setFont(f);
+      c.getTextBounds(buf, 0, 0, &bx, &by, &bw, &bh);
+      if (bx + (int16_t)bw > COUNT_MAX_W) snprintf(buf, sizeof buf, "flip 9,999,999+");
+    }
+    draw::text_at(c, buf, 12, y, f);
+  }
+  void render_coin_page(GFXcanvas1& c) {
+    const Settings& s = settings();
+    static char rows[CR_ROWS][44];
+    snprintf(rows[CR_FACE], 44, "Coin face: %s", COIN_STYLE_NAMES[s.coin_style]);
+    snprintf(rows[CR_COUNT], 44, "Show flip count: %s", s.coin_count_off ? "false" : "true");
+    snprintf(rows[CR_HIST], 44, "Show flip history: %s", s.coin_history ? "true" : "false");
+    snprintf(rows[CR_KEEP], 44, "Keep history between sessions: %s", s.coin_keep ? "true" : "false");
+    const char* items[CR_ROWS] = {rows[0], rows[1], rows[2], rows[3]};
+    draw::menu_page(c, "Coin flip settings", items, CR_ROWS, coin_row_);
+    if (pop_open_) {
+      const char* names[COIN_STYLE_COUNT];
+      for (uint8_t i = 0; i < COIN_STYLE_COUNT; i++) names[i] = COIN_STYLE_NAMES[COIN_STYLE_MENU[i]];
+      draw::popup(c, names, COIN_STYLE_COUNT, pop_sel_, pop_current());
+    }
+  }
+  // Turn: row; click: toggle (Coin face: pop-up); Back: the coin page, a new flip only if
+  // the face changed. Action does nothing here.
+  bool coin_page_event(Event e) {
+    Settings& s = settings();
+    if (pop_open_) {
+      if (e == Event::TurnCW && pop_sel_ + 1 < COIN_STYLE_COUNT) pop_sel_++;
+      else if (e == Event::TurnCCW && pop_sel_ > 0) pop_sel_--;
+      else if (e == Event::Click) { s.coin_style = COIN_STYLE_MENU[pop_sel_]; pop_open_ = false; }
+      else if (e == Event::Back) pop_open_ = false;
+      else if (e != Event::Action) return false;
+      return true;
+    }
+    if (e == Event::TurnCW && coin_row_ + 1 < CR_ROWS) coin_row_++;
+    else if (e == Event::TurnCCW && coin_row_ > 0) coin_row_--;
+    else if (e == Event::Click) {
+      if (coin_row_ == CR_FACE) { pop_open_ = true; pop_sel_ = pop_current(); }
+      else if (coin_row_ == CR_COUNT) s.coin_count_off ^= 1;
+      else if (coin_row_ == CR_HIST) s.coin_history ^= 1;
+      else s.coin_keep ^= 1;
+    } else if (e == Event::Back) {
+      coin_page_ = false;
+      settings_save();  // only if something changed
+      rendered_ = true;
+      frame_ = coin_n_ ? coin_n_ - 1 : 0;  // back to the result as it was, no new flip
+    } else if (e != Event::Action) return false;  // Hold, ActionHold: as usual
+    return true;
+  }
+  bool coin_page_ = false, restored_ = false;
+  uint8_t coin_row_ = 0, hist_len_ = 0;
+  uint64_t hist_ = 0;
+
   bool cleanup_check_ = false, cleanup_now_ = false;
   uint8_t frame_ = 0;
   DigitEditor editor_;

@@ -91,6 +91,12 @@ uint32_t panel_tag = 0;
 bool rtc_ok = false;
 bool standby_armed = false;  // software standby wakes only after all buttons were released
 Screen unlock_return = Screen::Home;  // where the unlock code (or About) page goes back to
+// Settings > Storage mode (D060): the burn-in page, Yes / No, 20 s countdown.
+bool storage_open = false;
+uint8_t storage_sel = 0;          // 0 Yes (clear the screen), 1 No
+uint32_t storage_until = 0;       // millis() when the highlighted choice is taken
+uint8_t storage_shown_s = 0;      // the seconds left on the panel
+constexpr uint32_t STORAGE_COUNTDOWN_MS = 20000;
 bool relock_open = false;    // Settings > Convert to locked demo mode: the confirm pop-up
 // D054, T044: the intro page that is up (0 none, 1 controls, 2 overview). Only a dial
 // click moves on; the configured action never runs until the main menu (Alec, 2026-12-24).
@@ -185,6 +191,7 @@ void leave_current() {
 }
 
 void enter_standby() {
+  storage_open = false;
   picker_open = false;
   after_open = false;
   full_open = false;
@@ -216,14 +223,25 @@ void enter_standby() {
   sleep_now(clock);
 }
 
-// D015 storage: all-white screen, no alarm, power off.
-void enter_storage() {
+// D015 storage: all-white screen, no alarm, power off. D060: clear = false keeps a static
+// standby frame instead (still no alarm, so the box stays off until a button).
+void enter_storage(bool clear = true) {
+  storage_open = false;
   picker_open = false;
   after_open = false;
   full_open = false;
   leave_current();
   screen = Screen::Home;
   home_sel = 0;
+  if (!clear) {
+    TagBattery tb = tag_battery_now();
+    render_standby_static(display_canvas(), tb.low);
+    display_present(Refresh::Full);
+    pending_hint = Refresh::Auto;
+    panel_tag = make_tag(PanelKind::StandbyStatic, tb, 0);
+    sleep_now(false);
+    return;
+  }
   draw::clear(display_canvas());
   display_present(Refresh::Full);
   pending_hint = Refresh::Auto;
@@ -274,6 +292,7 @@ void check_empty_awake() {
 
 void go(Screen s) {
   intro_page = 0;
+  storage_open = false;
   picker_open = false;
   after_open = false;
   full_open = false;
@@ -297,8 +316,15 @@ void open_unlock(Screen back_to) {
   open_mode(ModeId::Unlock);
 }
 
-bool action_locked(DefaultAction a) {
+// The Simulations menu entry for an animation (anim.h index), or for Game of Life (LIFE).
+const SimEntry* sim_entry(int8_t anim) {
+  for (const SimEntry& e : SIMS) if (e.anim == anim) return &e;
+  return nullptr;
+}
+
+bool action_locked(DefaultAction a, uint8_t slot) {
   switch (a) {
+    case DefaultAction::Sim: { const SimEntry* e = sim_entry((int8_t)slot); return !e || !unlock::has(e->need); }
     case DefaultAction::Card: return !unlock::has(Feature::Card);
     case DefaultAction::OneInN: return !unlock::has(Feature::OneInN);
     case DefaultAction::LifeNewSeed:
@@ -311,8 +337,9 @@ bool action_locked(DefaultAction a) {
 // button is set to "always default". A locked target (only after a bench relock) flips a coin.
 void run_action() {
   const Settings& s = settings();
-  if (action_locked(s.default_action)) { open_mode(ModeId::Coin); return; }
+  if (action_locked(s.default_action, s.action_slot)) { open_mode(ModeId::Coin); return; }
   if (s.default_action == DefaultAction::LifeLoadSlot) life_request_slot(s.action_slot);
+  if (s.default_action == DefaultAction::Sim) sim_select(s.action_slot);
   open_mode(mode_for_action(s.default_action));
 }
 
@@ -367,56 +394,60 @@ void wake(WakeSource w) {
   dirty = true;
 }
 
-// ---------- Settings > Action picker (pop-up list over the Settings menu) ----------
-// Choices in order: coin, dice, card, 1 in N, new Life (one each), then Life slot 0 to F.
-const DefaultAction PICK_FIXED_ACTIONS[] = {DefaultAction::Coin, DefaultAction::Dice, DefaultAction::Card,
-                                            DefaultAction::OneInN, DefaultAction::LifeNewSeed};
-constexpr uint8_t PICK_FIXED = sizeof PICK_FIXED_ACTIONS / sizeof PICK_FIXED_ACTIONS[0];  // 5
-constexpr uint8_t PICK_COUNT = PICK_FIXED + 16;                                           // 21
-uint8_t pick_choice(const Settings& s) {  // the choice (0..PICK_COUNT-1) the settings hold
-  if (s.default_action == DefaultAction::LifeLoadSlot) return PICK_FIXED + (s.action_slot & 0x0F);
-  for (uint8_t i = 0; i < PICK_FIXED; i++) if (PICK_FIXED_ACTIONS[i] == s.default_action) return i;
-  return 0;
-}
+// ---------- Settings > Default action picker (pop-up lists over the Settings menu) ----------
+// D058 (Alec, 2026-12-24): the first list is Flip a coin, Roll dice, Pick a card, Pick 1 in N,
+// New simulation, and in developer mode Load Life slot. New simulation and Load Life slot open
+// a second list over the first (every simulation, in the Simulations menu order; slots 0 to F).
+// Back in the second list returns to the first.
+enum PickTop : uint8_t { PT_COIN, PT_DICE, PT_CARD, PT_ONE, PT_SIM, PT_SLOT, PT_COUNT };
+const char* const PICK_TOP_NAMES[PT_COUNT] = {"Flip a coin", "Roll dice", "Pick a card", "Pick 1 in N",
+                                              "New simulation", "\x01Load Life slot"};
+const DefaultAction PICK_TOP_ACTIONS[4] = {DefaultAction::Coin, DefaultAction::Dice, DefaultAction::Card,
+                                           DefaultAction::OneInN};
+uint8_t picker_sub = 0;     // 0: the first list; PT_SIM or PT_SLOT: that second list is open
+uint8_t picker_sub_sel = 0;
 
-void pick_apply(Settings& s, uint8_t i) {
-  if (i < PICK_FIXED) { s.default_action = PICK_FIXED_ACTIONS[i]; s.action_slot = 0; }
-  else { s.default_action = DefaultAction::LifeLoadSlot; s.action_slot = i - PICK_FIXED; }
+uint8_t pick_top_count() { return settings().developer ? PT_COUNT : PT_SLOT; }
+uint8_t pick_top_of(const Settings& s) {  // the first-list row the saved action sits under
+  switch (s.default_action) {
+    case DefaultAction::Dice: return PT_DICE;
+    case DefaultAction::Card: return PT_CARD;
+    case DefaultAction::OneInN: return PT_ONE;
+    case DefaultAction::LifeNewSeed: case DefaultAction::Sim: return PT_SIM;
+    case DefaultAction::LifeLoadSlot: return PT_SLOT;
+    default: return PT_COIN;
+  }
 }
-
-bool pick_locked(uint8_t i) {
-  Settings tmp{};
-  pick_apply(tmp, i);
-  return action_locked(tmp.default_action);
+bool pick_top_locked(uint8_t r) {
+  if (r == PT_CARD) return !unlock::has(Feature::Card);
+  if (r == PT_ONE) return !unlock::has(Feature::OneInN);
+  if (r == PT_SIM) return !unlock::has(Feature::Simulations);
+  if (r == PT_SLOT) return !unlock::has(Feature::Life);
+  return false;
 }
-
-// The rows the picker shows (D035): locked choices are LOCKED rows; with Life locked, its
-// 17 choices collapse into one LOCKED row.
-uint8_t pick_rows(uint8_t* rows) {
-  uint8_t n = 0;
-  const bool life = unlock::has(Feature::Life);
-  for (uint8_t i = 0; i < PICK_COUNT; i++)
-    if (i <= PICK_FIXED - 1 || life) rows[n++] = i;
-  return n;
-}
-
-uint8_t pick_index(const Settings& s) {  // picker row of the current choice
-  uint8_t rows[PICK_COUNT], n = pick_rows(rows), want = pick_choice(s);
-  for (uint8_t r = 0; r < n; r++) if (rows[r] == want) return r;
-  return 0;
+// Second list, New simulation: row i is SIMS[i].
+int sim_mark(const Settings& s) {
+  if (s.default_action == DefaultAction::LifeNewSeed) { for (uint8_t i = 0; i < SIM_COUNT; i++) if (SIMS[i].anim == LIFE) return i; }
+  if (s.default_action == DefaultAction::Sim) { for (uint8_t i = 0; i < SIM_COUNT; i++) if (SIMS[i].anim == (int8_t)s.action_slot) return i; }
+  return -1;
 }
 
 void render_picker(GFXcanvas1& c) {
-  static char names[PICK_COUNT][24];
-  const char* items[PICK_COUNT];
-  uint8_t rows[PICK_COUNT], n = pick_rows(rows);
-  for (uint8_t r = 0; r < n; r++) {
-    Settings tmp{};
-    pick_apply(tmp, rows[r]);
-    snprintf(names[r], sizeof names[r], "%s", action_name(tmp.default_action, tmp.action_slot));
-    items[r] = pick_locked(rows[r]) ? draw::LOCKED : names[r];
+  const Settings& s = settings();
+  const char* top[PT_COUNT];
+  for (uint8_t r = 0; r < pick_top_count(); r++) top[r] = pick_top_locked(r) ? draw::LOCKED : PICK_TOP_NAMES[r];
+  draw::popup(c, top, pick_top_count(), picker_sel, pick_top_of(s));
+  if (picker_sub == PT_SIM) {
+    const char* items[SIM_COUNT];
+    for (uint8_t i = 0; i < SIM_COUNT; i++)
+      items[i] = !unlock::has(SIMS[i].need) ? draw::LOCKED : SIMS[i].anim == LIFE ? "Game of Life" : anim::title(SIMS[i].anim);
+    draw::popup(c, items, SIM_COUNT, picker_sub_sel, sim_mark(s));
+  } else if (picker_sub == PT_SLOT) {
+    static char names[16][12];
+    const char* items[16];
+    for (uint8_t i = 0; i < 16; i++) { snprintf(names[i], sizeof names[i], "Slot %X", i); items[i] = names[i]; }
+    draw::popup(c, items, 16, picker_sub_sel, s.default_action == DefaultAction::LifeLoadSlot ? (s.action_slot & 0x0F) : -1);
   }
-  draw::popup(c, items, n, picker_sel, pick_index(settings()));
 }
 
 // Settings > Standby after (D048): pop-up in menu order 1 .. 32 min. Row i is minutes
@@ -465,17 +496,46 @@ bool full_event(Event e) {
   return true;
 }
 
-// True if the picker took the event. Turn: move; click: choose and close; Back: close
-// unchanged. The Action button does nothing here (no surprise action mid-choice).
+// True if the picker took the event. Turn: move; click: choose (or open the second list);
+// Back: up one list, or close unchanged. The Action button does nothing here.
 bool picker_event(Event e) {
   if (!picker_open) return false;
-  uint8_t rows[PICK_COUNT], n = pick_rows(rows);
+  Settings& s = settings();
+  if (picker_sub) {
+    const uint8_t n = picker_sub == PT_SIM ? SIM_COUNT : 16;
+    if (e == Event::TurnCW && picker_sub_sel + 1 < n) picker_sub_sel++;
+    else if (e == Event::TurnCCW && picker_sub_sel > 0) picker_sub_sel--;
+    else if (e == Event::Click) {
+      if (picker_sub == PT_SIM) {
+        const SimEntry& se = SIMS[picker_sub_sel];
+        if (!unlock::has(se.need)) { picker_open = false; picker_sub = 0; open_unlock(Screen::Settings); return true; }
+        if (se.anim == LIFE) { s.default_action = DefaultAction::LifeNewSeed; s.action_slot = 0; }
+        else { s.default_action = DefaultAction::Sim; s.action_slot = (uint8_t)se.anim; }
+      } else {
+        s.default_action = DefaultAction::LifeLoadSlot;
+        s.action_slot = picker_sub_sel;
+      }
+      picker_open = false;
+      picker_sub = 0;
+    } else if (e == Event::Back) picker_sub = 0;
+    else if (e != Event::Action) return false;
+    dirty = true;
+    return true;
+  }
+  const uint8_t n = pick_top_count();
   if (e == Event::TurnCW && picker_sel + 1 < n) picker_sel++;
   else if (e == Event::TurnCCW && picker_sel > 0) picker_sel--;
   else if (e == Event::Click) {
-    picker_open = false;
-    if (pick_locked(rows[picker_sel])) { open_unlock(Screen::Settings); return true; }
-    pick_apply(settings(), rows[picker_sel]);
+    if (pick_top_locked(picker_sel)) { picker_open = false; open_unlock(Screen::Settings); return true; }
+    if (picker_sel == PT_SIM) { picker_sub = PT_SIM; picker_sub_sel = sim_mark(s) < 0 ? 0 : sim_mark(s); }
+    else if (picker_sel == PT_SLOT) {
+      picker_sub = PT_SLOT;
+      picker_sub_sel = s.default_action == DefaultAction::LifeLoadSlot ? (s.action_slot & 0x0F) : 0;
+    } else {
+      s.default_action = PICK_TOP_ACTIONS[picker_sel];
+      s.action_slot = 0;
+      picker_open = false;
+    }
   }
   else if (e == Event::Back) picker_open = false;
   else if (e != Event::Action) return false;  // Hold, ActionHold: handled as usual
@@ -515,6 +575,48 @@ bool relock_event(Event e) {
   else if (e != Event::Action) return false;
   dirty = true;
   return true;
+}
+
+void render_storage(GFXcanvas1& c) {
+  draw::clear(c);
+  draw::title(c, "Storage mode");
+  const char* const L[] = {"E-ink displays can be affected by", "burn-in. When storing for months, it",
+                           "is best to store with a clear screen.", "", "Clear the screen for storage?"};
+  int16_t y = 76;
+  for (const char* l : L) { if (*l) draw::text_at(c, l, 12, y, draw::FONT_TINY); y += *l ? 22 : 10; }
+  draw::button(c, "Yes", 60, 188, 120, 44, storage_sel == 0);
+  draw::button(c, "No", 220, 188, 120, 44, storage_sel == 1);
+  c.drawFastHLine(0, draw::MENU_FOOTER_Y, c.width(), draw::BLACK);
+  char f[40];
+  snprintf(f, sizeof f, "%s in %u s", storage_sel == 0 ? "Yes" : "No", (unsigned)storage_shown_s);
+  draw::text_centered(c, f, c.height() - 10, draw::FONT_SMALL);
+}
+
+void storage_choose() {
+  storage_open = false;
+  enter_storage(storage_sel == 0);
+}
+
+// Turn: Yes / No (and the countdown starts again); click: take it; Back: cancel.
+bool storage_event(Event e) {
+  if (!storage_open) return false;
+  if (e == Event::TurnCW || e == Event::TurnCCW) {
+    storage_sel = e == Event::TurnCW ? 1 : 0;  // D039: CW = right
+    storage_until = millis() + STORAGE_COUNTDOWN_MS;
+  } else if (e == Event::Click) { storage_choose(); return true; }
+  else if (e == Event::Back) storage_open = false;
+  else if (e != Event::Action) return false;  // Hold, ActionHold: as usual
+  dirty = true;
+  return true;
+}
+
+// Called every loop pass: redraw when the shown seconds change, choose at 0.
+void storage_tick(uint32_t now) {
+  if (!storage_open) return;
+  const int32_t left = (int32_t)(storage_until - now);
+  if (left <= 0) { storage_choose(); return; }
+  const uint8_t sec = (uint8_t)((left + 999) / 1000);
+  if (sec != storage_shown_s) { storage_shown_s = sec; dirty = true; }
 }
 
 void handle(Event e) {
@@ -567,13 +669,13 @@ void handle(Event e) {
       break;
     case Screen::Settings: {
       Settings& s = settings();
-      if (picker_event(e) || after_event(e) || full_event(e) || relock_event(e)) break;
+      if (picker_event(e) || after_event(e) || full_event(e) || relock_event(e) || storage_event(e)) break;
       uint8_t rows[SET_COUNT], n = settings_rows(rows);
       if (set_sel >= n) set_sel = n - 1;
       const uint8_t item = rows[set_sel];
       if (e == Event::TurnCW || e == Event::TurnCCW) { step(set_sel, n, e); dirty = true; }
       else if (e == Event::Click) {
-        if (item == SET_ACTION) { picker_open = true; picker_sel = pick_index(s); }
+        if (item == SET_ACTION) { picker_open = true; picker_sub = 0; picker_sel = pick_top_of(s); if (picker_sel >= pick_top_count()) picker_sel = 0; }
         else if (item == SET_ACTION_MODE) s.action_always = !s.action_always;
         else if (item == SET_STANDBY)
           s.standby = s.standby == StandbyStyle::Static ? StandbyStyle::Clock : StandbyStyle::Static;
@@ -591,7 +693,12 @@ void handle(Event e) {
         else if (item == SET_BATTERY) { open_mode(ModeId::Battery); return; }  // T026
         else if (item == SET_DEMOS) { open_mode(ModeId::Demo); return; }      // T025, T028
         else if (item == SET_RELOCK) { relock_open = true; relock_sel = 0; }
-        else if (item == SET_STORAGE) { enter_storage(); return; }
+        else if (item == SET_STORAGE) {
+          storage_open = true;
+          storage_sel = 0;
+          storage_until = millis() + STORAGE_COUNTDOWN_MS;
+          storage_shown_s = STORAGE_COUNTDOWN_MS / 1000;
+        }
         else if (item == SET_ABOUT) { unlock_return = Screen::Settings; open_mode(ModeId::About); return; }
         dirty = true;
       } else if (e == Event::Back) go(Screen::Home);  // saves on leave
@@ -646,26 +753,27 @@ void render(GFXcanvas1& c) {
     case Screen::Settings: {
       const Settings& s = settings();
       static char lines[SET_COUNT][44] = {};
-      snprintf(lines[SET_ACTION], 44, "Action: %s", action_name(s.default_action, s.action_slot));
-      snprintf(lines[SET_ACTION_MODE], 44, "Action in modes: %s", s.action_always ? "default" : "own");
+      snprintf(lines[SET_ACTION], 44, "Default action: %s", action_name(s.default_action, s.action_slot));
+      snprintf(lines[SET_ACTION_MODE], 44, "Action button: %s", s.action_always ? "default action" : "page dependent");
       snprintf(lines[SET_STANDBY], 44, "Standby: %s", s.standby == StandbyStyle::Clock ? "clock" : "static");
       snprintf(lines[SET_STANDBY_AFTER], 44, "Standby after: %u min", standby_after_min(s.standby_after));
       snprintf(lines[SET_STANDBY_FULL], 44, "Standby full refresh: %u min", standby_full_min(s.standby_full));
-      snprintf(lines[SET_FLIP_ANIM], 44, "RNG flip animations: %s", s.flip_anim ? "on" : "off");
+      snprintf(lines[SET_FLIP_ANIM], 44, "RNG flip animations: %s", s.flip_anim ? "true" : "false");
       snprintf(lines[SET_DIAL], 44, "%cDial direction: %s", draw::DEV, s.dial_reversed ? "reversed" : "normal");
       snprintf(lines[SET_UNLOCK], 44, "Enter unlock code");
-      snprintf(lines[SET_DEVELOPER], 44, "%cDeveloper mode: %s", draw::DEV, s.developer ? "on" : "off");
+      snprintf(lines[SET_DEVELOPER], 44, "%cDeveloper mode: %s", draw::DEV, s.developer ? "true" : "false");
       snprintf(lines[SET_RELOCK], 44, "%cEnter locked mode", draw::DEV);
       snprintf(lines[SET_LATCH], 44, "%cLatch test", draw::DEV);
       snprintf(lines[SET_BATTERY], 44, "%cBattery test", draw::DEV);
       snprintf(lines[SET_DEMOS], 44, "%cDemos", draw::DEV);
-      snprintf(lines[SET_STORAGE], 44, "Storage: white + off");
+      snprintf(lines[SET_STORAGE], 44, "Storage mode");
       snprintf(lines[SET_ABOUT], 44, "About");
       uint8_t rows[SET_COUNT], n = settings_rows(rows);
       if (set_sel >= n) set_sel = n - 1;
       const char* items[SET_COUNT];
       for (uint8_t i = 0; i < n; i++)
         items[i] = rows[i] == SET_DEVELOPER && !unlock::has(Feature::Developer) ? draw::LOCKED : lines[rows[i]];
+      if (storage_open) { render_storage(c); return; }  // a page of its own, no battery icon
       draw::menu_page(c, "Settings", items, n, set_sel);
       if (picker_open) render_picker(c);
       if (after_open) render_after(c);
@@ -912,6 +1020,8 @@ void ui_loop() {
     if (phase == Phase::Standby) return;
   }
   if (screen == Screen::ModePage && mode(cur_mode).tick(now)) dirty = true;
+  storage_tick(now);
+  if (phase == Phase::Standby) return;
   // USB plugged in or out: redraw a menu screen so the icon's bolt and level follow
   // (D032). GP24 is a plain GPIO read; it must read the same twice, 100 ms apart.
   static bool usb_shown = power_usb_present(), usb_last = usb_shown;

@@ -10,7 +10,9 @@
 enum class DefaultAction : uint8_t {  // Action button default action (ui-spec section 5, D026)
   // Values are stored: never renumber. 0.9.9 merged the coins and the dice (D030); the
   // retired values are mapped to Coin and Dice when settings load.
-  Coin, BinaryCoinRetired, Dice, TwoDiceRetired, Card, OneInN, LifeNewSeed, LifeLoadSlot, COUNT
+  Coin, BinaryCoinRetired, Dice, TwoDiceRetired, Card, OneInN, LifeNewSeed, LifeLoadSlot,
+  Sim,  // 0.9.70 (D058): start one of the animations; action_slot = its anim.h index
+  COUNT
 };
 // Coin faces (Coin flip page gear, Alec 2026-12-14). Stored values; the menu order is
 // Text, Binary, Linked list, Terminal.
@@ -26,7 +28,7 @@ constexpr uint16_t SETTINGS_VERSION = 3;  // 2 (0.9.16): AM/PM layout appended; 
 struct Settings {
   // General (D006)
   DefaultAction default_action;
-  uint8_t action_slot;           // 0..15, for DefaultAction::LifeLoadSlot
+  uint8_t action_slot;           // 0..15, for DefaultAction::LifeLoadSlot; anim index for DefaultAction::Sim
   StandbyStyle standby;
   uint8_t flip_anim;          // card and coin flip animations (T008; 0.9.0 adds the coins)
   uint32_t one_in_n;          // 1..999,999,999, default 100 (T008)
@@ -80,6 +82,13 @@ struct Settings {
                               // STANDBY_FULL_MIN; 0 = 10 min (default; older settings read 0)
   uint8_t welcome_seen;       // 0.9.65 (D054): 1 = the first-use controls page was closed; 0 = show the
                               // splash and controls page on the first input while locked (default)
+  // 0.9.70 (D061): Coin flip settings page. 0 = default for each.
+  uint8_t coin_count_off;     // 1 = hide the flip count (0: shown)
+  uint8_t coin_history;       // 1 = show the flip history line
+  uint8_t coin_keep;          // 1 = keep the history and count through standby and power-off
+  uint8_t coin_hist_len;      // kept history: number of flips, 0..64
+  uint32_t coin_hist_lo, coin_hist_hi;  // kept history, bit i = flip i back (1 = heads)
+  uint32_t coin_count;        // kept flip count
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its

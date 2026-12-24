@@ -275,7 +275,12 @@ void popup(GFXcanvas1& c, const char* const* items, uint8_t n, uint8_t sel, int 
   for (uint8_t i = first; i < first + cap; i++, slot++) {
     int16_t ry = y + 8 + slot * row;
     if ((int)i == mark) c.fillCircle(x + 18, ry + 16, 5, BLACK);
-    item_text(c, items[i], x + 32, ry + 24, box_w - 34);  // dot column left, 10 px right margin
+    if (items[i] != LOCKED && items[i][0] == DEV) {  // developer-only row (D055)
+      item_text(c, items[i] + 1, x + 32, ry + 24, box_w - 34 - 24);
+      wrench_icon(c, x + 32 + box_w - 34 - 18, ry + (row - 4 - 18) / 2);
+    } else {
+      item_text(c, items[i], x + 32, ry + 24, box_w - 34);  // dot column left, 10 px right margin
+    }
     if (i == sel) {
       c.drawRect(x + 8, ry, box_w, row - 4, BLACK);
       c.drawRect(x + 9, ry + 1, box_w - 2, row - 6, BLACK);

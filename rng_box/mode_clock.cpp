@@ -550,7 +550,7 @@ class ClockMode : public Mode {
     snprintf(lines[CI_ZONE], 40, "Time zone: %s", zt);
     snprintf(lines[CI_LABEL], 40, "Zone label: %s", TZ_LABEL_NAMES[s.tz_label % TZ_LABEL_COUNT]);
     snprintf(lines[CI_24H], 40, "Clock: %s", s.clock_24h ? "24 h" : "12 h");
-    snprintf(lines[CI_BATTERY], 40, "Show battery: %s", s.clock_battery ? "yes" : "no");
+    snprintf(lines[CI_BATTERY], 40, "Show battery: %s", s.clock_battery ? "true" : "false");
     snprintf(lines[CI_SET], 40, "Set time");
     snprintf(lines[CI_LAYOUT], 40, "%cDigit layout", draw::DEV);  // developer only (T042 wrench)
     const char* items[CI_COUNT];

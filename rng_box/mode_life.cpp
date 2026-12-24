@@ -99,6 +99,9 @@ int grid_load(int slot, Grid* a, bool* dead = nullptr) {
 }
 
 enum LifeItem : uint8_t { L_SIZE, L_WRAP, L_FLIPS, L_TIMEOUT, L_REGEN, L_COUNT, L_STATS, L_SAVE, L_LOAD, L_COUNT_ITEMS };
+// D059 (Alec, 2026-12-24): the save and load slot rows are developer only (last, so the
+// list is cut short without them).
+inline uint8_t life_items() { return settings().developer ? L_COUNT_ITEMS : L_SAVE; }
 
 class LifeMode : public Mode {
  public:
@@ -376,7 +379,7 @@ class LifeMode : public Mode {
     }
     if (turn) {
       int v = sel_ + d;
-      if (v >= 0 && v < L_COUNT_ITEMS) sel_ = v;
+      if (v >= 0 && v < life_items()) sel_ = v;
       msg_[0] = 0;
     } else if (e == Event::Click) {
       switch (sel_) {
@@ -447,17 +450,18 @@ class LifeMode : public Mode {
     char tv[12];
     timeout_text(tv, sizeof tv, LIFE_TIMEOUT_MIN[s.life_timeout_idx]);
     snprintf(lines[L_SIZE], 40, "Cell size: %u px", s.life_cell_px);
-    snprintf(lines[L_WRAP], 40, "Loop borders: %s", s.life_dead_edges ? "off" : "on");
+    snprintf(lines[L_WRAP], 40, "Loop borders: %s", s.life_dead_edges ? "false" : "true");
     snprintf(lines[L_FLIPS], 40, "Random flips: %s", FLIP_NAMES[s.life_flip_idx]);
     snprintf(lines[L_TIMEOUT], 40, "Standby after: %s", tv);
-    snprintf(lines[L_REGEN], 40, "New run at end: %s", s.life_regen_on_loop ? "on" : "off");
-    snprintf(lines[L_COUNT], 40, "Always show gen: %s", s.life_always_count ? "on" : "off");
-    snprintf(lines[L_STATS], 40, "End-of-run stats: %s", s.life_end_stats ? "on" : "off");
-    snprintf(lines[L_SAVE], 40, "Save start to a slot");
-    snprintf(lines[L_LOAD], 40, "Load a slot");
+    snprintf(lines[L_REGEN], 40, "New run at end: %s", s.life_regen_on_loop ? "true" : "false");
+    snprintf(lines[L_COUNT], 40, "Always show gen: %s", s.life_always_count ? "true" : "false");
+    snprintf(lines[L_STATS], 40, "End-of-run stats: %s", s.life_end_stats ? "true" : "false");
+    snprintf(lines[L_SAVE], 40, "%cSave start to a slot", draw::DEV);
+    snprintf(lines[L_LOAD], 40, "%cLoad a slot", draw::DEV);
     const char* items[L_COUNT_ITEMS];
     for (uint8_t i = 0; i < L_COUNT_ITEMS; i++) items[i] = lines[i];
-    draw::menu_page(c, "Life settings", items, L_COUNT_ITEMS, sel_, editing_ ? nullptr : msg_);
+    if (sel_ >= life_items()) sel_ = 0;
+    draw::menu_page(c, "Life settings", items, life_items(), sel_, editing_ ? nullptr : msg_);
     if (editing_) render_popup(c);
   }
 
