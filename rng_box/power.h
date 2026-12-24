@@ -16,7 +16,7 @@ bool power_battery_low();   // battery icon below 15% (D006). T011 stub: always 
 // the T026 table (the 5% row is 3347 mV); the box ran on idle draw to ~2.55 V there, so it
 // still draws the page reliably, and the ~130 uA off current then takes about two months to
 // reach the SHIM's 2.8 V cutoff (estimate).
-constexpr uint16_t EMPTY_VSYS_MV = cfg::EMPTY_TEST_BUILD ? 4150 : 3300;
+constexpr uint16_t EMPTY_VSYS_MV = cfg::EMPTY_TEST_BUILD ? 4220 : 3300;
 bool power_battery_empty();
 
 // Battery charge estimate (T011, D032). The table comes from the T026 discharge to the

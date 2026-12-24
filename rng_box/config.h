@@ -7,9 +7,9 @@
 namespace cfg {
 
 constexpr const char* FW_VERSION = "0.9.68";
-// T040 bench check of the battery empty page: true raises the empty threshold to 4.15 V VSYS
-// (about 88% on the T026 table; 12 h of Life uses about 6%, about 25 mV on this flat part of
-// the curve), and the page says TEST BUILD. Never ship it true.
+// T040 bench check of the battery empty page: true raises the empty threshold to 4.22 V VSYS
+// (about 97% on the T026 table; from a full charge, roughly 3 to 8 h of Life at ~25 mA), and
+// the page says TEST BUILD. Never ship it true.
 constexpr bool EMPTY_TEST_BUILD = false;
 
 // Pin map. Default = the soldered carrier perfboard (planning repo D024, plus D025: HOLD = GP26).
