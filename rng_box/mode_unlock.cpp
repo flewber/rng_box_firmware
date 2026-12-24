@@ -11,6 +11,7 @@
 //   Result pages: click or Back to go on.
 #include <stdio.h>
 #include <string.h>
+#include "anim.h"
 #include "draw.h"
 #include "modes.h"
 #include "panel_icons.h"
@@ -66,7 +67,13 @@ class UnlockMode : public Mode {
         lvl_ = lvl;
         unlocked_ = res == unlock::Result::Unlocked;
         if (res == unlock::Result::AlreadyUsed) page_ = Page::Used;
-        else if (lvl >= unlock::CODES) { page_ = Page::Final; went_full_ = true; }
+        else if (lvl >= unlock::CODES) {  // D077: the last code plays Merry Christmas first
+          page_ = Page::Xmas;
+          went_full_ = true;
+          anim::start(6);
+          hint_until_ = 0;
+          xmas_full_ = true;
+        }
         else page_ = Page::Unlocked;
         return true;
       }
@@ -77,6 +84,11 @@ class UnlockMode : public Mode {
         return true;
       case Page::Final:
         if (go_on) page_ = Page::Qr;
+        return true;
+      case Page::Xmas:  // D077: a stick hold skips to the Final page; any other input shows how
+        if (e == Event::Hold) { page_ = Page::Final; xmas_full_ = true; return true; }
+        hint_until_ = millis() + HINT_MS;
+        if (!hint_until_) hint_until_ = 1;
         return true;
     }
     return true;
@@ -105,13 +117,41 @@ class UnlockMode : public Mode {
       case Page::Qr:
         render_qr(c);
         return;
+      case Page::Xmas:
+        anim::render(6, c);
+        if (hint_until_) {  // bottom left, as the simulation strip
+          const char* t = "Hold stick click to skip";
+          const int16_t w = 252, h = 32, y = c.height() - h;
+          c.fillRect(0, y, w, h, draw::WHITE);
+          c.drawRect(0, y, w, h, draw::BLACK);
+          c.drawRect(1, y + 1, w - 2, h - 2, draw::BLACK);
+          draw::text_at(c, t, 8, c.height() - 10, draw::FONT_TINY);
+        }
+        return;
     }
   }
+  // D077: the Merry Christmas page animates, and its skip hint hides after HINT_MS.
+  bool tick(uint32_t now) override {
+    if (page_ != Page::Xmas) return false;
+    bool hint_off = hint_until_ && (int32_t)(now - hint_until_) >= 0;
+    if (hint_off) hint_until_ = 0;
+    return anim::frame(6) || hint_off;
+  }
+  bool takes_hold() const override { return page_ == Page::Xmas; }
+  // An hour of the greeting, then standby as usual (about 25 mA while it runs).
+  uint32_t idle_timeout_ms() const override { return page_ == Page::Xmas ? 3600000UL : standby_after_ms(); }
 
-  Refresh refresh_hint() override { return page_ == Page::Qr ? Refresh::Full : Refresh::Auto; }
+  Refresh refresh_hint() override {
+    if (page_ == Page::Xmas || xmas_full_) {
+      const bool full = xmas_full_ | anim::take_full_request();
+      xmas_full_ = false;
+      return full ? Refresh::Full : Refresh::NoFull;
+    }
+    return page_ == Page::Qr ? Refresh::Full : Refresh::Auto;
+  }
 
  private:
-  enum class Page : uint8_t { Edit, Unlocked, Used, Final, Qr };
+  enum class Page : uint8_t { Edit, Unlocked, Used, Final, Qr, Xmas };
 
   // The inputs so far as icons, up to 8 a row, centred, with a cursor bar after the last.
   void render_edit(GFXcanvas1& c) {
@@ -174,6 +214,9 @@ class UnlockMode : public Mode {
   const char* hint_ = nullptr;
   uint8_t lvl_ = 0;
   bool finished_ = false, went_full_ = false, unlocked_ = false;
+  static constexpr uint32_t HINT_MS = 6000;
+  uint32_t hint_until_ = 0;
+  bool xmas_full_ = false;
 };
 
 UnlockMode g_unlock;

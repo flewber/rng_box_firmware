@@ -146,7 +146,7 @@ void xmas_seed(life::Grid& g) {  // a 50% TRNG band, 2 cells wide, round the pla
 // graph shows the last N generations (setting), newest at the right edge with an arrow
 // head along the last move; older points shift left and drop off. No axes; the height is
 // scaled to the lowest and highest visible value. Never ends.
-constexpr int TK_MAX = 400;
+constexpr int TK_MAX = 512;  // the longest history (D078)
 float tk[TK_MAX];     // ring buffer of values
 int tk_head = 0, tk_n = 0;
 float tk_v = 0;
@@ -228,6 +228,7 @@ void ticker_render(GFXcanvas1& c) {
       }
     }
   }
+  if (G) return;  // D078: no arrow head over candlesticks
   // Arrow head at the tip, along the last move (flat to the right before the first move).
   float ux = 1, uy = 0;
   if (n > 1) {
@@ -649,8 +650,8 @@ const char* const INFO[COUNT] = {
     "Gear: speed (every update up to one a minute), how many generations show, and a "
     "multiplier: with it, each move in a row in the same direction is that many times bigger "
     "than the one before (1.5x: 1, 1.5, 2.25, ...), so runs turn into rallies and crashes. "
-    "Candlesticks: every 5, 10 or 20 generations as one bar (hollow up, filled down). "
-    "Moving average: a grey line, the mean of the last 10, 20 or 50 values. "
+    "Candlesticks: every 4, 8 or 16 generations as one bar (hollow up, filled down). "
+    "Moving average: a grey line, the mean of the last 8, 16, 32 or 64 values. "
     "It never ends.",
 };
 }  // namespace
