@@ -485,7 +485,17 @@ static void suit_shape(GFXcanvas1& c, float cx, float cy, float s, uint8_t suit,
   }
 }
 
+// D087 (Alec, 2026-12-24): at small sizes (the card history, 16 px) the club's leaves ran
+// together and the heart's top notch blurred, so those two are hand-drawn 15 px bitmaps.
+const uint8_t SMALL_CLUB[15 * 2] PROGMEM = {
+    0x07, 0xC0, 0x0F, 0xE0, 0x0F, 0xE0, 0x0F, 0xE0, 0x0F, 0xE0, 0x07, 0xC0, 0x01, 0x00, 0x79, 0x3C, 0xFD, 0x7E, 0xFD, 0x7E, 0xFD, 0x7E, 0x7B, 0xBC, 0x03, 0x80, 0x07, 0xC0, 0x0F, 0xE0};
+const uint8_t SMALL_HEART[13 * 2] PROGMEM = {  // hollow (red suit), the notch at the top centre
+    0x3C, 0x78, 0x66, 0xCC, 0xC3, 0x86, 0xC1, 0x06, 0xC0, 0x06, 0xC0, 0x06, 0x60,
+    0x0C, 0x30, 0x18, 0x18, 0x30, 0x0C, 0x60, 0x06, 0xC0, 0x03, 0x80, 0x01, 0x00};
+
 void suit(GFXcanvas1& c, int16_t cx, int16_t cy, int16_t s, uint8_t st) {
+  if (s <= 20 && st == 0) { c.drawBitmap(cx - 7, cy - 7, SMALL_CLUB, 15, 15, BLACK); return; }
+  if (s <= 20 && st == 2) { c.drawBitmap(cx - 7, cy - 6, SMALL_HEART, 15, 13, BLACK); return; }
   suit_shape(c, cx, cy, s, st, BLACK);
   if (st == 1 || st == 2) {  // red suits hollow: same shape, smaller, in white
     float k = s >= 40 ? 0.12f : 0.2f;
