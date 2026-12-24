@@ -81,6 +81,8 @@ void sanitize(Settings& s) {
   if (s.ticker_ma >= TICKER_MA_COUNT) s.ticker_ma = 0;
   if (s.card_deck > 1) s.card_deck = 0;
   if (s.coin_anim_off > 1) s.coin_anim_off = 0;
+  if (s.card_count_off > 1) s.card_count_off = 0;
+  if (s.card_history > 1) s.card_history = 0;
   if (s.default_action == DefaultAction::Sim && (s.action_slot >= 8 || s.action_slot == 6)) s.default_action = DefaultAction::Coin;  // anim::COUNT
   if (s.standby_after >= STANDBY_AFTER_COUNT) s.standby_after = 0;
   if (s.standby_full >= STANDBY_FULL_COUNT) s.standby_full = 0;

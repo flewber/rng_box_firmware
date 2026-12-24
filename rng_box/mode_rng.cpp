@@ -122,6 +122,9 @@ class RngMode : public Mode {
         } else {
           a_ = trng_uniform(52);  // a fresh deck every draw: rank = a % 13, suit = a / 13
         }
+        memmove(chist_ + 1, chist_, sizeof chist_ - 1);  // D086: newest first
+        chist_[0] = (uint8_t)a_;
+        if (chist_n_ < sizeof chist_) chist_n_++;
         facedown_ = false;
         frame_ = settings().flip_anim ? 0 : FLIP_FRAMES - 1;
         rendered_ = false;
@@ -232,6 +235,7 @@ class RngMode : public Mode {
       case ModeId::Dice: render_dice(c); break;
       case ModeId::Card:
         render_card_page_extras(c);
+        if (settings().card_history) render_card_history(c);
         if (facedown_) render_card_back(c); else render_card(c);
         render_gear(c);
         break;
@@ -258,6 +262,7 @@ class RngMode : public Mode {
       snprintf(buf, sizeof buf, "roll %lu, total %u", (unsigned long)count_, t);
     } else
       snprintf(buf, sizeof buf, "%s %lu", id_ == ModeId::Dice ? "roll" : "draw", (unsigned long)count_);  // shows a repeat is a new draw
+    if (id_ == ModeId::Card && settings().card_count_off) return;  // D086
     draw::text_at(c, buf, 12, 288, draw::FONT_SMALL);
   }
 
@@ -624,14 +629,17 @@ class RngMode : public Mode {
   bool card_page_ = false, facedown_ = false;
   uint64_t used_ = 0;  // cards dealt from the current deck (bit = rank + 13 * suit)
   uint8_t left_ = 52;
-  void fresh_deck() { used_ = 0; left_ = 52; }
+  void fresh_deck() { used_ = 0; left_ = 52; chist_n_ = 0; }  // D086: the history goes with the deck
+  uint8_t chist_[12] = {}, chist_n_ = 0;  // D086: cards drawn this visit, newest first
   bool card_event(Event e) {
     Settings& s = settings();
     if (card_page_) {  // settings page: turn picks the row, click toggles, Back returns
-      if (e == Event::TurnCW) card_row_ = 1;
-      else if (e == Event::TurnCCW) card_row_ = 0;
+      if (e == Event::TurnCW && card_row_ + 1 < CARD_ROWS) card_row_++;
+      else if (e == Event::TurnCCW && card_row_ > 0) card_row_--;
       else if (e == Event::Click && card_row_ == 0) { s.card_deck ^= 1; fresh_deck(); facedown_ = s.card_deck; frame_ = FLIP_FRAMES - 1; }
-      else if (e == Event::Click) s.flip_anim ^= 1;
+      else if (e == Event::Click && card_row_ == 1) s.flip_anim ^= 1;
+      else if (e == Event::Click && card_row_ == 2) s.card_count_off ^= 1;
+      else if (e == Event::Click) s.card_history ^= 1;
       else if (e == Event::Back) { card_page_ = false; settings_save(); }
       else if (e != Event::Action) return false;
       return true;
@@ -647,13 +655,33 @@ class RngMode : public Mode {
     }
     return false;  // Action (and Click with a fresh deck every draw): draw; Back: the menu
   }
-  uint8_t card_row_ = 0;  // 0 Fresh deck, 1 Flip animation (D085)
+  uint8_t card_row_ = 0;  // 0 Fresh deck, 1 Flip animation (D085), 2 draw count, 3 history (D086)
+  static constexpr uint8_t CARD_ROWS = 4;
   void render_card_page(GFXcanvas1& c) {
-    static char rows[2][40];
-    snprintf(rows[0], 40, "Fresh deck: %s", settings().card_deck ? "on stick click" : "every draw");
-    snprintf(rows[1], 40, "Flip animation: %s", settings().flip_anim ? "true" : "false");
-    const char* items[2] = {rows[0], rows[1]};
-    draw::menu_page(c, "Pick a card settings", items, 2, card_row_);
+    const Settings& s = settings();
+    static char rows[CARD_ROWS][40];
+    snprintf(rows[0], 40, "Fresh deck: %s", s.card_deck ? "on stick click" : "every draw");
+    snprintf(rows[1], 40, "Flip animation: %s", s.flip_anim ? "true" : "false");
+    snprintf(rows[2], 40, "Show draw count: %s", s.card_count_off ? "false" : "true");
+    snprintf(rows[3], 40, "Show card history: %s", s.card_history ? "true" : "false");
+    const char* items[CARD_ROWS] = {rows[0], rows[1], rows[2], rows[3]};
+    draw::menu_page(c, "Pick a card settings", items, CARD_ROWS, card_row_);
+  }
+  // D086: the history in two columns beside the card, 6 rows each, newest at the top left,
+  // then down the left column and on down the right: rank, then a small suit (red hollow).
+  // The newest shows "??" while its flip animation runs; older ones shift down.
+  void render_card_history(GFXcanvas1& c) const {
+    const bool landing = settings().flip_anim && frame_ < FLIP_FRAMES - 1;
+    for (uint8_t i = 0; i < chist_n_; i++) {
+      const int16_t x = i < 6 ? 14 : 300, y = 78 + (i % 6) * 30;
+      if (i == 0 && landing) {  // "??": rank and suit not known until the card lands
+        draw::text_at(c, "?", x, y, draw::FONT_SMALL);
+        draw::text_at(c, "?", x + 44, y, draw::FONT_SMALL);
+        continue;
+      }
+      draw::text_at(c, RANK_SHORT[chist_[i] % 13], x, y, draw::FONT_SMALL);
+      draw::suit(c, x + 50, y - 8, 16, chist_[i] / 13);
+    }
   }
   // Deck mode: cards left (above the draw count) and the click hint, beside the card.
   void render_card_page_extras(GFXcanvas1& c) const {
@@ -669,8 +697,10 @@ class RngMode : public Mode {
       c.getTextBounds(t, 0, 0, &bx, &by, &bw, &bh);
       draw::text_at(c, t, rx - (int16_t)bw / 2 - bx, y, draw::FONT_TINY);
     };
-    mid("Click for", 150);
-    mid("fresh deck", 170);
+    // Beside the card mid-height; with the history columns there, bottom right instead.
+    const bool hist = settings().card_history;
+    mid("Click for", hist ? 266 : 150);
+    mid("fresh deck", hist ? 284 : 170);
   }
   void render_card_back(GFXcanvas1& c) {
     rendered_ = true;

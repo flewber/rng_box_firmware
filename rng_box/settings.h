@@ -105,6 +105,8 @@ struct Settings {
   uint8_t ticker_ma;          // 0.9.78 (D076): index into TICKER_MA; 0 = no moving average
   uint8_t card_deck;          // 0.9.84 (D084): Pick a card fresh deck: 0 = every draw, 1 = on stick click
   uint8_t coin_anim_off;      // 0.9.85 (D085): 1 = no coin flip animation (0: animated, the default)
+  uint8_t card_count_off;     // 0.9.86 (D086): 1 = hide the draw count on Pick a card (0: shown)
+  uint8_t card_history;       // 0.9.86 (D086): 1 = show the card history beside the card
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its
