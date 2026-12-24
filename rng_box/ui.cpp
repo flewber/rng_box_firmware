@@ -643,7 +643,8 @@ void handle(Event e) {
   }
   // D026 "always default": the Action button runs the default action on every page,
   // mode pages included (the dial click still acts inside the mode).
-  if (e == Event::Action && screen == Screen::ModePage && settings().action_always && !on_service_page()) {
+  if (e == Event::Action && screen == Screen::ModePage &&
+      (settings().action_always || mode(cur_mode).action_is_default()) && !on_service_page()) {
     run_action();
     return;
   }

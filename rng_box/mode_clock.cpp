@@ -2,8 +2,9 @@
 // time, Y2038, time big + Y2038 small, Y2038 big + time small. Turning the dial shows the
 // gear (hides 8 s after the last input, as in Life, D016); clicking it opens the clock
 // settings: display, time zone (submenu, D046), zone label, 12/24 h, Set time.
-// Action on the clock page steps to the next display mode when the Action button is mode
-// dependent (D026; Q27 settled). Click does the same.
+// D081 (Alec, 2026-12-24): the Action button runs the default action on every clock page
+// (face, settings, Set time, Digit layout); the display mode is only a Clock setting. A click
+// on the face shows the gear (as a turn does) instead of stepping the display mode.
 // The RTC keeps UTC (D007). Y2038: signed 32-bit Unix time ends at 0x7FFFFFFF
 // (2038-01-19 03:14:07 UTC) and then wraps to 1901-12-13 20:45:52 UTC.
 #include <stdio.h>
@@ -332,19 +333,19 @@ class ClockMode : public Mode {
     gear_shown_ = false;
     read_time();
   }
-  void leave() override { settings_save(); }  // display mode changed by Action
-  void generate() override {
-    if (page_ != Page::Face) return;
-    Settings& s = settings();
-    s.clock_display = (s.clock_display + 1) % 4;
-  }
+  void leave() override { settings_save(); }  // a setting may have changed
+  void generate() override {}                  // D081: nothing; Action is the default action
+  bool action_is_default() const override { return true; }
   bool on_event(Event e) override {
     last_input_ = millis();
     switch (page_) {
       case Page::Face:
-        if (e == Event::TurnCW || e == Event::TurnCCW) { gear_shown_ = true; return true; }
+        if (e == Event::TurnCW || e == Event::TurnCCW || (e == Event::Click && !gear_shown_)) {
+          gear_shown_ = true;  // D081: a click shows the gear too
+          return true;
+        }
         if (e == Event::Click && gear_shown_) { page_ = Page::Settings; sel_ = 0; pop_ = Pop::None; return true; }
-        return false;  // Click without gear and Action: next display mode; Back: Home
+        return false;  // Back: Home
       case Page::Settings: return settings_event(e);
       case Page::Layout: return layout_event(e);
       case Page::SetTime: {

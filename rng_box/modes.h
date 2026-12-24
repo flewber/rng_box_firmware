@@ -35,6 +35,9 @@ class Mode {
   // True while the page uses a dial hold itself (it then reaches on_event as Event::Hold);
   // otherwise a dial hold goes Home (D006).
   virtual bool takes_hold() const { return false; }
+  // True: the Action button runs the default action on every page of this mode, whatever
+  // Settings > Action button says (D081: the clock).
+  virtual bool action_is_default() const { return false; }
   // Idle time before auto-standby (D006: 10 min; Life has its own setting, D017).
   virtual uint32_t idle_timeout_ms() const { return standby_after_ms(); }  // D045
   // D015: leaving Life ends with a full refresh.
