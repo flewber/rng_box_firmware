@@ -28,10 +28,12 @@ class UnlockMode : public Mode {
     hint_ = nullptr;
     finished_ = false;
     went_full_ = false;
+    unlocked_ = false;
   }
   void generate() override {}
   bool finished() const override { return finished_; }
   bool unlocked_all() const { return went_full_; }
+  bool unlocked_any() const { return unlocked_; }  // D069: a valid new code was entered here
 
   bool on_event(Event e) override {
     const bool go_on = e == Event::Click || e == Event::Back;
@@ -62,6 +64,7 @@ class UnlockMode : public Mode {
           return true;
         }
         lvl_ = lvl;
+        unlocked_ = res == unlock::Result::Unlocked;
         if (res == unlock::Result::AlreadyUsed) page_ = Page::Used;
         else if (lvl >= unlock::CODES) { page_ = Page::Final; went_full_ = true; }
         else page_ = Page::Unlocked;
@@ -170,7 +173,7 @@ class UnlockMode : public Mode {
   Page page_ = Page::Edit;
   const char* hint_ = nullptr;
   uint8_t lvl_ = 0;
-  bool finished_ = false, went_full_ = false;
+  bool finished_ = false, went_full_ = false, unlocked_ = false;
 };
 
 UnlockMode g_unlock;
@@ -252,3 +255,4 @@ bool about_wants_code() { return g_about.wants_code(); }
 
 Mode& unlock_mode() { return g_unlock; }
 bool unlock_mode_unlocked_all() { return g_unlock.unlocked_all(); }
+bool unlock_mode_unlocked_any() { return g_unlock.unlocked_any(); }

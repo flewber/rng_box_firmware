@@ -718,7 +718,9 @@ void handle(Event e) {
         dirty = true;
         if (cur_mode == ModeId::About && about_wants_code()) { open_unlock(Screen::Settings); break; }
         if (md.finished()) {  // the unlock code page is done (D035)
-          if (cur_mode == ModeId::Unlock && unlock_mode_unlocked_all()) { home_sel = 0; go(Screen::Home); }  // now the full box
+          // D069 (Alec, 2026-12-24): after a valid code (its Unlocked! page, or the last code's
+          // source code pages), the main menu, wherever the code page was opened from.
+          if (cur_mode == ModeId::Unlock && (unlock_mode_unlocked_all() || unlock_mode_unlocked_any())) { home_sel = 0; go(Screen::Home); }
           else go(unlock_return);
         }
         break;
