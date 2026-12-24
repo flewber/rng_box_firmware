@@ -39,7 +39,11 @@ uint32_t make_tag(PanelKind k, const TagBattery& t, uint16_t data) {
 
 using unlock::Feature;
 const char* const HOME_ITEMS[] = {"Random Number Generators", "Clock", "Simulations"};
-constexpr uint8_t HOME_GEAR = 3;  // cursor index of the gear
+// D095 (Alec, 2026-12-24): while anything is locked, Home lists "Enter unlock code" as a
+// fourth row (it moved here from Settings). The gear's cursor index follows the rows.
+constexpr uint8_t HOME_UNLOCK = 3;
+uint8_t home_rows() { return unlock::full() ? 3 : 4; }
+uint8_t home_gear() { return home_rows(); }
 
 // Simulations menu, alphabetical (D035). anim: index into anim.h, or LIFE for Game of Life.
 constexpr int8_t LIFE = -1;
@@ -57,7 +61,7 @@ bool rng_locked(uint8_t i) {
          (i == (uint8_t)ModeId::OneInN && !unlock::has(Feature::OneInN));
 }
 
-// Settings rows. Only what matters is listed (D035): "Enter unlock code" while anything is
+// Settings rows. Only what matters is listed (D035): "Enter unlock code" (on Home since D095) while anything is
 // locked; Developer mode is a LOCKED row until the last code; the bench rows and "Convert
 // to locked demo mode" only with developer mode on (D031).
 enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_STANDBY_AFTER, SET_STANDBY_FULL, SET_FLIP_ANIM, SET_UNLOCK, SET_STORAGE,
@@ -65,7 +69,6 @@ enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_STAN
 uint8_t settings_rows(uint8_t* rows) {
   uint8_t n = 0;
   for (uint8_t i = SET_ACTION; i < SET_FLIP_ANIM; i++) rows[n++] = i;  // D085: flip animations moved to the coin and card pages
-  if (!unlock::full()) rows[n++] = SET_UNLOCK;
   rows[n++] = SET_STORAGE;
   rows[n++] = SET_ABOUT;
   rows[n++] = SET_DEVELOPER;
@@ -650,11 +653,13 @@ void handle(Event e) {
   }
   switch (screen) {
     case Screen::Home:
-      if (e == Event::TurnCW || e == Event::TurnCCW) { step(home_sel, HOME_GEAR + 1, e); dirty = true; }
+      if (home_sel > home_gear()) home_sel = home_gear();
+      if (e == Event::TurnCW || e == Event::TurnCCW) { step(home_sel, home_gear() + 1, e); dirty = true; }
       else if (e == Event::Click) {
         if (home_sel == 0) go(Screen::RngMenu);
         else if (home_sel == 1) open_mode(ModeId::Clock);
         else if (home_sel == 2) unlock::has(Feature::Simulations) ? go(Screen::SimMenu) : open_unlock(Screen::Home);
+        else if (home_sel == HOME_UNLOCK && home_sel < home_gear()) open_unlock(Screen::Home);
         else { set_sel = 0; go(Screen::Settings); }
       } else if (e == Event::Back) enter_standby();  // D006: Back on Home = standby
       else if (e == Event::Action) run_action();
@@ -743,9 +748,12 @@ void render(GFXcanvas1& c) {
   switch (screen) {
     case Screen::Home: {
       draw::title(c, "RNG box", draw::TITLE_ICON_W);
-      const char* items[3] = {HOME_ITEMS[0], HOME_ITEMS[1], unlock::has(Feature::Simulations) ? HOME_ITEMS[2] : draw::LOCKED};
-      draw::menu(c, items, 3, home_sel < HOME_GEAR ? home_sel : -1, 70, c.width() - 28);  // the gear sits below these rows
-      draw::gear(c, home_sel == HOME_GEAR);
+      const char* items[4] = {HOME_ITEMS[0], HOME_ITEMS[1], unlock::has(Feature::Simulations) ? HOME_ITEMS[2] : draw::LOCKED,
+                              "Enter unlock code"};
+      const uint8_t n = home_rows();
+      if (home_sel > home_gear()) home_sel = home_gear();
+      draw::menu(c, items, n, home_sel < n ? home_sel : -1, 70, c.width() - 28);  // the gear sits below these rows
+      draw::gear(c, home_sel == home_gear());
       break;
     }
     case Screen::RngMenu: {
