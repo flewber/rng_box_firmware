@@ -106,8 +106,8 @@ void input_icon(GFXcanvas1& c, int16_t cx, int16_t cy, char kind) {
   if (kind == 'A') {  // the Action button as on the code cards (D072, Alec's Onshape drawing,
                       // 2026-12-24): a solid disc with a thin ring just inside its edge
     c.fillCircle(cx, cy, 13, BLACK);
-    c.drawCircle(cx, cy, 11, WHITE);
-    c.fillCircle(cx, cy, 10, BLACK);
+    c.drawCircle(cx, cy, 10, WHITE);   // D097: outer ring 3 px (r 11 to 13), was 2 px
+    c.fillCircle(cx, cy, 9, BLACK);
     return;
   }
   // The dial arrows printed on the box (assets/panel-icons), centred on (cx, cy).
