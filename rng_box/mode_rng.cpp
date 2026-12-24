@@ -516,15 +516,18 @@ class RngMode : public Mode {
     const Settings& s = settings();
     const int16_t H = c.height();
     if (s.coin_history && hist_len_) {
-      // Monospaced, oldest left, newest right; only as many as fit (gear may cover the end).
+      // D082: monospaced, newest on the left, older ones shift right and stop before the
+      // edge (the gear may cover the end). The newest shows '?' until its flip animation
+      // has landed. Binary face: 1 / 0; every other face: H / T.
       c.setFont(&FreeMonoBold12pt7b);
       const int16_t adv = 14, fit = (c.width() - 24) / adv;
       const int n = hist_len_ < fit ? hist_len_ : fit;
       const bool bin = s.coin_style == COIN_BINARY;
+      const bool landing = coin_n_ > 1 && frame_ < coin_n_ - 1;
       char h[40];
       for (int i = 0; i < n; i++) {
-        const bool heads = (hist_ >> (n - 1 - i)) & 1;
-        h[i] = bin ? (heads ? '1' : '0') : (heads ? 'H' : 'T');
+        const bool heads = (hist_ >> i) & 1;
+        h[i] = i == 0 && landing ? '?' : bin ? (heads ? '1' : '0') : (heads ? 'H' : 'T');
       }
       h[n] = 0;
       draw::text_at(c, h, 12, H - 10, &FreeMonoBold12pt7b);

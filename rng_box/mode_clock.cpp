@@ -215,8 +215,9 @@ class TimeEditor {
   // 0 editing, 1 saved, -1 cancelled
   int on_event(Event e) {
     if (pop_) {
-      if (e == Event::TurnCW && pop_sel_ + 1 < count(sel_)) pop_sel_++;
-      else if (e == Event::TurnCCW && pop_sel_ > 0) pop_sel_--;
+      // D082: the lists loop both ways, as the 1 in N digit wheel
+      if (e == Event::TurnCW) pop_sel_ = (pop_sel_ + 1) % count(sel_);
+      else if (e == Event::TurnCCW) pop_sel_ = (pop_sel_ + count(sel_) - 1) % count(sel_);
       else if (e == Event::Click) { v_[sel_] = LO[sel_] + pop_sel_; pop_ = false; clamp_day(); }
       else if (e == Event::Back) pop_ = false;
       return 0;
@@ -236,7 +237,7 @@ class TimeEditor {
     static char rows[ROWS][32];
     char hv[8];
     snprintf(rows[0], 32, "Year: %d", v_[0]);
-    snprintf(rows[1], 32, "Month: %s", MONTH_LONG[v_[1] - 1]);
+    snprintf(rows[1], 32, "Month: %02d (%s)", v_[1], MONTH_LONG[v_[1] - 1]);  // D082
     snprintf(rows[2], 32, "Day: %d (%s)", v_[2], WEEKDAY_LONG[weekday(v_[2])]);
     hour_text(hv, sizeof hv, v_[3], h24);
     snprintf(rows[3], 32, "Hour: %s", hv);
@@ -250,14 +251,14 @@ class TimeEditor {
     draw::menu_page(c, "Set time", items, ROWS, sel_, foot);
     if (!pop_) return;
     // One name buffer per field, so each pop-up keeps its own scroll window (draw.cpp).
-    static char years[75][6], days[31][18], hours[24][8], mins[60][4];
+    static char years[75][6], months[12][18], days[31][18], hours[24][8], mins[60][4];
     const char* list[75];
     const int n = count(sel_);
     for (int i = 0; i < n; i++) {
       const int v = LO[sel_] + i;
       switch (sel_) {
         case 0: snprintf(years[i], 6, "%d", v); list[i] = years[i]; break;
-        case 1: list[i] = MONTH_LONG[i]; break;
+        case 1: snprintf(months[i], 18, "%02d (%s)", v, MONTH_LONG[i]); list[i] = months[i]; break;
         case 2: snprintf(days[i], 18, "%d (%s)", v, WEEKDAY_SHORT[weekday(v)]); list[i] = days[i]; break;
         case 3: hour_text(hours[i], 8, v, h24); list[i] = hours[i]; break;
         default: snprintf(mins[i], 4, "%02d", v); list[i] = mins[i]; break;
