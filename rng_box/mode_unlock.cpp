@@ -67,26 +67,27 @@ class UnlockMode : public Mode {
         lvl_ = lvl;
         unlocked_ = res == unlock::Result::Unlocked;
         if (res == unlock::Result::AlreadyUsed) page_ = Page::Used;
-        else if (lvl >= unlock::CODES) {  // D077: the last code plays Merry Christmas first
-          page_ = Page::Xmas;
-          went_full_ = true;
-          anim::start(6);
-          hint_until_ = 0;
-          xmas_full_ = true;
-        }
+        else if (lvl >= unlock::CODES) { page_ = Page::Final; went_full_ = true; }
         else page_ = Page::Unlocked;
         return true;
       }
       case Page::Unlocked:
       case Page::Used:
-      case Page::Qr:
         if (go_on) finished_ = true;
+        return true;
+      case Page::Qr:  // D079: after the source code page, Merry Christmas, then the main menu
+        if (go_on) {
+          page_ = Page::Xmas;
+          anim::start(6);
+          hint_until_ = 0;
+          xmas_full_ = true;
+        }
         return true;
       case Page::Final:
         if (go_on) page_ = Page::Qr;
         return true;
-      case Page::Xmas:  // D077: a stick hold skips to the Final page; any other input shows how
-        if (e == Event::Hold) { page_ = Page::Final; xmas_full_ = true; return true; }
+      case Page::Xmas:  // D077, D079: a stick hold ends it (main menu); any other input shows how
+        if (e == Event::Hold) { finished_ = true; return true; }
         hint_until_ = millis() + HINT_MS;
         if (!hint_until_) hint_until_ = 1;
         return true;
