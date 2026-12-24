@@ -107,7 +107,7 @@ void settings_defaults(Settings& s) {
   s.action_slot = 0;
   s.action_always = 0;                 // kept: Action button page dependent (D026)
   s.standby = StandbyStyle::Clock;     // kept (D027)
-  s.standby_after = 0;                 // kept: 2 min (D045)
+  s.standby_after = 0;                 // 2 min on a menu with no input (D045; confirmed D102)
   s.standby_full = 0;                  // kept: 10 min (D052)
   s.dial_reversed = 0;                 // kept: normal
   // Clock (D100)
@@ -154,14 +154,14 @@ void settings_defaults(Settings& s) {
 }
 
 // D100: every setting back to its default, keeping what is not a preference: the unlock
-// state, developer mode, the intro flag, the dial direction (wiring), the time zone (the
+// state (developer mode goes back to false, D102; with the box fully unlocked it can be
+// switched on again), the intro flag, the dial direction (wiring), the time zone (the
 // clock would jump) and the clock digit layouts (Alec's panel tuning). Kept history is
 // cleared. Q53 asks Alec to confirm the kept list.
 void restore_defaults() {
   const Settings old = live;
   settings_defaults(live);
   live.unlocked_mask = old.unlocked_mask;
-  live.developer = old.developer;
   live.welcome_seen = old.welcome_seen;
   live.dial_reversed = old.dial_reversed;
   live.utc_offset_min = old.utc_offset_min;
