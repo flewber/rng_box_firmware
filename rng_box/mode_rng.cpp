@@ -630,7 +630,7 @@ class RngMode : public Mode {
   uint64_t used_ = 0;  // cards dealt from the current deck (bit = rank + 13 * suit)
   uint8_t left_ = 52;
   void fresh_deck() { used_ = 0; left_ = 52; chist_n_ = 0; }  // D086: the history goes with the deck
-  uint8_t chist_[12] = {}, chist_n_ = 0;  // D086: cards drawn this visit, newest first
+  uint8_t chist_[6] = {}, chist_n_ = 0;  // D086, D089: the last 6 cards this visit, newest first
   bool card_event(Event e) {
     Settings& s = settings();
     if (card_page_) {  // settings page: turn picks the row, click toggles, Back returns
@@ -667,13 +667,13 @@ class RngMode : public Mode {
     const char* items[CARD_ROWS] = {rows[0], rows[1], rows[2], rows[3]};
     draw::menu_page(c, "Pick a card settings", items, CARD_ROWS, card_row_);
   }
-  // D086: the history in two columns beside the card, 6 rows each, newest at the top left,
-  // then down the left column and on down the right: rank, then a small suit (red hollow).
+  // D086, D089: the history in one column left of the card, 6 rows, newest at the top,
+  // older ones shift down and drop off: rank, then a small suit (red hollow).
   // The newest shows "??" while its flip animation runs; older ones shift down.
   void render_card_history(GFXcanvas1& c) const {
     const bool landing = settings().flip_anim && frame_ < FLIP_FRAMES - 1;
     for (uint8_t i = 0; i < chist_n_; i++) {
-      const int16_t x = i < 6 ? 14 : 300, y = 78 + (i % 6) * 30;
+      const int16_t x = 14, y = 78 + i * 30;  // D089: the left column only
       if (i == 0 && landing) {  // "??": rank and suit not known until the card lands
         draw::text_at(c, "?", x, y, draw::FONT_SMALL);
         draw::text_at(c, "?", x + 44, y, draw::FONT_SMALL);
@@ -697,10 +697,9 @@ class RngMode : public Mode {
       c.getTextBounds(t, 0, 0, &bx, &by, &bw, &bh);
       draw::text_at(c, t, rx - (int16_t)bw / 2 - bx, y, draw::FONT_TINY);
     };
-    // Beside the card mid-height; with the history columns there, bottom right instead.
-    const bool hist = settings().card_history;
-    mid("Click for", hist ? 266 : 150);
-    mid("fresh deck", hist ? 284 : 170);
+    // Right of the card, mid-height (the history is on the left only, D089).
+    mid("Click for", 150);
+    mid("fresh deck", 170);
   }
   void render_card_back(GFXcanvas1& c) {
     rendered_ = true;
