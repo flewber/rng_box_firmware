@@ -160,6 +160,11 @@ class RngMode : public Mode {
     } else {
       s.coin_hist_lo = s.coin_hist_hi = s.coin_count = 0;
       s.coin_hist_len = 0;
+      // D083: without Keep history, a session is one visit to the page: leaving it (Back to
+      // the RNG menu, Home, standby) clears the history and the flip count.
+      hist_ = 0;
+      hist_len_ = 0;
+      count_ = 0;
     }
     settings_save();
   }
