@@ -112,7 +112,17 @@ class RngMode : public Mode {
         break;
       }
       case ModeId::Card:
-        a_ = trng_uniform(52);  // rank = a % 13, suit = a / 13
+        if (settings().card_deck) {  // D084: deal from one deck until a stick click
+          if (!left_) { facedown_ = true; frame_ = FLIP_FRAMES - 1; rendered_ = false; return; }  // empty: no draw
+          uint32_t k = trng_uniform(left_);  // the k-th card still in the deck
+          for (uint8_t i = 0; i < 52; i++)
+            if (!(used_ >> i & 1) && k-- == 0) { a_ = i; break; }
+          used_ |= 1ULL << a_;
+          left_--;
+        } else {
+          a_ = trng_uniform(52);  // a fresh deck every draw: rank = a % 13, suit = a / 13
+        }
+        facedown_ = false;
         frame_ = settings().flip_anim ? 0 : FLIP_FRAMES - 1;
         rendered_ = false;
         break;
@@ -150,6 +160,7 @@ class RngMode : public Mode {
   }
   // D061: keep the history (if set) when leaving the page; flash is written only on change.
   void leave() override {
+    if (id_ == ModeId::Card) { fresh_deck(); card_page_ = false; return; }  // D084: a visit is one deck
     if (id_ != ModeId::Coin) return;
     Settings& s = settings();
     if (s.coin_keep) {
@@ -170,6 +181,7 @@ class RngMode : public Mode {
   }
   bool on_event(Event e) override {
     if (id_ == ModeId::Coin && coin_page_) return coin_page_event(e);
+    if (id_ == ModeId::Card) return card_event(e);
     if (id_ == ModeId::Coin || id_ == ModeId::Dice) return gear_event(e);
     if (id_ != ModeId::OneInN) return false;
     if (editing_) {
@@ -212,12 +224,17 @@ class RngMode : public Mode {
       return;
     }
     if (coin_page_) { render_coin_page(c); return; }
+    if (card_page_) { render_card_page(c); return; }  // D084
     draw::title(c, title());
     char buf[40];
     switch (id_) {
       case ModeId::Coin: render_coin(c); break;
       case ModeId::Dice: render_dice(c); break;
-      case ModeId::Card: render_card(c); break;
+      case ModeId::Card:
+        render_card_page_extras(c);
+        if (facedown_) render_card_back(c); else render_card(c);
+        render_gear(c);
+        break;
       default: {
         char num[16], mx[16];
         draw::with_commas(num, sizeof num, a_);
@@ -600,6 +617,63 @@ class RngMode : public Mode {
   bool coin_page_ = false, restored_ = false;
   uint8_t coin_row_ = 0, hist_len_ = 0;
   uint64_t hist_ = 0;
+
+  // ---- Pick a card (D084): Fresh deck every draw, or on stick click ----
+  bool card_page_ = false, facedown_ = false;
+  uint64_t used_ = 0;  // cards dealt from the current deck (bit = rank + 13 * suit)
+  uint8_t left_ = 52;
+  void fresh_deck() { used_ = 0; left_ = 52; }
+  bool card_event(Event e) {
+    Settings& s = settings();
+    if (card_page_) {  // settings page: one row, click toggles, Back returns
+      if (e == Event::Click) { s.card_deck ^= 1; fresh_deck(); facedown_ = s.card_deck; frame_ = FLIP_FRAMES - 1; }
+      else if (e == Event::Back) { card_page_ = false; settings_save(); }
+      else if (e != Event::TurnCW && e != Event::TurnCCW && e != Event::Action) return false;
+      return true;
+    }
+    if (e == Event::TurnCW || e == Event::TurnCCW) { gear_until_ = millis() + GEAR_MS; if (!gear_until_) gear_until_ = 1; return true; }
+    if (e == Event::Click && gear_until_) { card_page_ = true; gear_until_ = 0; return true; }
+    if (e == Event::Click && s.card_deck) {  // a fresh deck, face down until Action draws
+      fresh_deck();
+      facedown_ = true;
+      frame_ = FLIP_FRAMES - 1;  // no flip frames under the face-down card
+      rendered_ = false;
+      return true;
+    }
+    return false;  // Action (and Click with a fresh deck every draw): draw; Back: the menu
+  }
+  void render_card_page(GFXcanvas1& c) {
+    static char row[40];
+    snprintf(row, sizeof row, "Fresh deck: %s", settings().card_deck ? "on stick click" : "every draw");
+    const char* items[1] = {row};
+    draw::menu_page(c, "Pick a card settings", items, 1, 0);
+  }
+  // Deck mode: cards left (above the draw count) and the click hint, beside the card.
+  void render_card_page_extras(GFXcanvas1& c) const {
+    if (!settings().card_deck) return;
+    char b[24];
+    if (left_) snprintf(b, sizeof b, "%u left", left_); else snprintf(b, sizeof b, "empty");
+    draw::text_at(c, b, 12, 264, draw::FONT_SMALL);
+    const int16_t rx = 343;  // right of the card (x 285 to 400)
+    auto mid = [&](const char* t, int16_t y) {
+      int16_t bx, by;
+      uint16_t bw, bh;
+      c.setFont(draw::FONT_TINY);
+      c.getTextBounds(t, 0, 0, &bx, &by, &bw, &bh);
+      draw::text_at(c, t, rx - (int16_t)bw / 2 - bx, y, draw::FONT_TINY);
+    };
+    mid("Click for", 150);
+    mid("fresh deck", 170);
+  }
+  void render_card_back(GFXcanvas1& c) {
+    rendered_ = true;
+    static GFXcanvas1 back(CW, CH);
+    card_back(back);
+    const int16_t x0 = c.width() / 2 - CW / 2;
+    for (int16_t y = 0; y < CH; y++)
+      for (int16_t x = 0; x < CW; x++)
+        if (!back.getPixel(x, y)) c.drawPixel(x0 + x, CY + y, draw::BLACK);
+  }
 
   bool cleanup_check_ = false, cleanup_now_ = false;
   uint8_t frame_ = 0;
