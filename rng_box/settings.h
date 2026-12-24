@@ -101,6 +101,8 @@ struct Settings {
   uint8_t ticker_len;         // code into TICKER_LEN: index (code + 2) % 5; 0 = 100 generations
   uint8_t sim_timeout_ticker; // Standby after, coded as sim_timeout
   uint8_t ticker_mult;        // 0.9.77 (D075): index into TICKER_MULT; 0 = off (every move is 1 step)
+  uint8_t ticker_candles;     // 0.9.78 (D076): index into TICKER_CANDLE; 0 = a line
+  uint8_t ticker_ma;          // 0.9.78 (D076): index into TICKER_MA; 0 = no moving average
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its
@@ -138,6 +140,11 @@ inline uint8_t ticker_len_code(uint8_t idx) { return (idx + TICKER_LEN_COUNT - 2
 constexpr float TICKER_MULT[] = {1.0f, 1.1f, 1.25f, 1.5f, 2.0f};
 constexpr const char* TICKER_MULT_NAMES[] = {"off", "1.1x", "1.25x", "1.5x", "2x"};
 constexpr uint8_t TICKER_MULT_COUNT = sizeof TICKER_MULT / sizeof TICKER_MULT[0];
+// D076: candlesticks (generations per candle; 0 = draw a line) and a moving average (gens; 0 = off).
+constexpr uint8_t TICKER_CANDLE[] = {0, 5, 10, 20};
+constexpr uint8_t TICKER_CANDLE_COUNT = sizeof TICKER_CANDLE;
+constexpr uint8_t TICKER_MA[] = {0, 10, 20, 50};
+constexpr uint8_t TICKER_MA_COUNT = sizeof TICKER_MA;
 constexpr uint8_t LIFE_FLIP_COUNT = sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0];
 // D066: a simulation's Standby after, stored shifted so 0 = 8 min (index 3).
 inline uint8_t sim_timeout_idx(uint8_t code) { return (code + 3) % LIFE_TIMEOUT_COUNT; }

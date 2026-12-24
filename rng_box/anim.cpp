@@ -185,10 +185,48 @@ void ticker_render(GFXcanvas1& c) {
   const float xt = W - 22, sp = (xt - 4) / (float)(L > 1 ? L - 1 : 1);
   auto X = [&](int back) { return xt - back * sp; };
   auto Y = [&](float v) { return bot - (v - lo) * (bot - top) / (hi - lo); };
-  for (int k = n - 1; k > 0; k--) {  // oldest to newest, 3 px thick
-    const int16_t x0 = (int16_t)X(k), y0 = (int16_t)Y(tk_at(k)), x1 = (int16_t)X(k - 1), y1 = (int16_t)Y(tk_at(k - 1));
-    static const int8_t OFF[5][2] = {{0, 0}, {0, 1}, {0, -1}, {1, 0}, {-1, 0}};
-    for (auto& o : OFF) c.drawLine(x0 + o[0], y0 + o[1], x1 + o[0], y1 + o[1], BLACK);
+  const Settings& st_ = settings();
+  const int G = TICKER_CANDLE[st_.ticker_candles < TICKER_CANDLE_COUNT ? st_.ticker_candles : 0];
+  if (!G) {
+    for (int k = n - 1; k > 0; k--) {  // oldest to newest, 3 px thick
+      const int16_t x0 = (int16_t)X(k), y0 = (int16_t)Y(tk_at(k)), x1 = (int16_t)X(k - 1), y1 = (int16_t)Y(tk_at(k - 1));
+      static const int8_t OFF[5][2] = {{0, 0}, {0, 1}, {0, -1}, {1, 0}, {-1, 0}};
+      for (auto& o : OFF) c.drawLine(x0 + o[0], y0 + o[1], x1 + o[0], y1 + o[1], BLACK);
+    }
+  } else {
+    // D076 candlesticks: every G generations, counted from the first one, make one candle:
+    // open = the close before it, close = its last value, high and low over the group.
+    // Rising: hollow body; falling: filled. The newest candle may still be growing.
+    const int gen_new = (int)count, gen_old = gen_new - (n - 1);
+    const float cw = G * sp - 2 > 1 ? G * sp - 2 : 1;
+    for (int g0 = gen_old - ((gen_old % G) + G) % G; g0 <= gen_new; g0 += G) {
+      const int a0 = g0 > gen_old ? g0 : gen_old, a1 = g0 + G - 1 < gen_new ? g0 + G - 1 : gen_new;
+      if (a1 < a0) continue;
+      const float open = tk_at(gen_new - (a0 > gen_old ? a0 - 1 : a0)), close = tk_at(gen_new - a1);
+      float h = open, l = open;
+      for (int gi = a0; gi <= a1; gi++) { const float v = tk_at(gen_new - gi); if (v > h) h = v; if (v < l) l = v; }
+      const float xc = (X(gen_new - a0) + X(gen_new - a1)) / 2;
+      const int16_t xl = (int16_t)(xc - cw / 2), w = (int16_t)cw;
+      c.drawFastVLine((int16_t)xc, (int16_t)Y(h), (int16_t)(Y(l) - Y(h)) + 1, BLACK);
+      const int16_t yt = (int16_t)Y(open > close ? open : close), yb = (int16_t)Y(open > close ? close : open);
+      const int16_t bh = yb - yt + 1 > 2 ? yb - yt + 1 : 2;
+      if (close < open) c.fillRect(xl, yt, w, bh, BLACK);
+      else { c.fillRect(xl, yt, w, bh, WHITE); c.drawRect(xl, yt, w, bh, BLACK); c.drawFastVLine((int16_t)xc, (int16_t)Y(h), (int16_t)(Y(l) - Y(h)) + 1, BLACK); c.fillRect(xl + 1, yt + 1, w > 2 ? w - 2 : 0, bh > 2 ? bh - 2 : 0, WHITE); }
+    }
+  }
+  // D076 moving average: the mean of the last M values at each point, as a 2 px grey line.
+  const int M = TICKER_MA[st_.ticker_ma < TICKER_MA_COUNT ? st_.ticker_ma : 0];
+  if (M) {
+    auto ma = [&](int back) { float t = 0; for (int j = 0; j < M; j++) t += tk_at(back + j); return t / M; };
+    for (int k = n - 1; k > 0; k--) {
+      if (k + M > tk_n) continue;
+      const float x0 = X(k), y0 = Y(ma(k)), x1 = X(k - 1), y1 = Y(ma(k - 1));
+      const int steps = (int)(fabsf(x1 - x0) > fabsf(y1 - y0) ? fabsf(x1 - x0) : fabsf(y1 - y0)) / 2 + 1;
+      for (int i = 0; i <= steps; i++) {
+        const float t = (float)i / steps;
+        draw::grey(c, (int16_t)(x0 + (x1 - x0) * t), (int16_t)(y0 + (y1 - y0) * t), 2, 2);
+      }
+    }
   }
   // Arrow head at the tip, along the last move (flat to the right before the first move).
   float ux = 1, uy = 0;
@@ -611,6 +649,8 @@ const char* const INFO[COUNT] = {
     "Gear: speed (every update up to one a minute), how many generations show, and a "
     "multiplier: with it, each move in a row in the same direction is that many times bigger "
     "than the one before (1.5x: 1, 1.5, 2.25, ...), so runs turn into rallies and crashes. "
+    "Candlesticks: every 5, 10 or 20 generations as one bar (hollow up, filled down). "
+    "Moving average: a grey line, the mean of the last 10, 20 or 50 values. "
     "It never ends.",
 };
 }  // namespace

@@ -77,6 +77,8 @@ void sanitize(Settings& s) {
   if (s.ticker_speed >= TICKER_SPEED_COUNT) s.ticker_speed = 0;
   if (s.ticker_len >= TICKER_LEN_COUNT) s.ticker_len = 0;
   if (s.ticker_mult >= TICKER_MULT_COUNT) s.ticker_mult = 0;
+  if (s.ticker_candles >= TICKER_CANDLE_COUNT) s.ticker_candles = 0;
+  if (s.ticker_ma >= TICKER_MA_COUNT) s.ticker_ma = 0;
   if (s.default_action == DefaultAction::Sim && (s.action_slot >= 8 || s.action_slot == 6)) s.default_action = DefaultAction::Coin;  // anim::COUNT
   if (s.standby_after >= STANDBY_AFTER_COUNT) s.standby_after = 0;
   if (s.standby_full >= STANDBY_FULL_COUNT) s.standby_full = 0;
