@@ -196,56 +196,98 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
   }
 }
 
-// Set time, in local time: year, month, day, hour, minute, then Save.
+void zone_text(char* out, size_t n, int zi, uint8_t label);
+
+// Set time, in local time (D063, Alec 2026-12-24: option A of T041). A normal menu page:
+// Year, Month, Day (with the weekday), Hour (12 or 24 h as Clock settings say), Minute,
+// Save; the footer names the time zone. Click a row: a pop-up list of its values (D048),
+// dot on the current one; turn moves, click takes it, Back closes. Back on the rows
+// cancels; Save sets the clock (seconds 0).
 class TimeEditor {
  public:
   void begin(int64_t local) {
     Civil l = civil_from_unix(local);
     v_[0] = l.year < 2025 ? 2026 : l.year; v_[1] = l.month; v_[2] = l.day; v_[3] = l.hour; v_[4] = l.minute;
-    cur_ = 0;
+    sel_ = 0;
+    pop_ = false;
   }
   // 0 editing, 1 saved, -1 cancelled
   int on_event(Event e) {
-    if (e == Event::TurnCW || e == Event::TurnCCW) {
-      if (cur_ < 5) {
-        int d = e == Event::TurnCW ? 1 : -1;
-        static const int LO[5] = {2025, 1, 1, 0, 0}, HI[5] = {2099, 12, 31, 23, 59};
-        int hi = cur_ == 2 ? days_in_month(v_[0], v_[1]) : HI[cur_];
-        int span = hi - LO[cur_] + 1;
-        v_[cur_] = LO[cur_] + ((v_[cur_] - LO[cur_] + d) % span + span) % span;
-      }
-    } else if (e == Event::Click) {
-      if (cur_ < 5) cur_++;
-      else return 1;
-    } else if (e == Event::Back) {
-      if (cur_ == 0) return -1;
-      cur_--;
+    if (pop_) {
+      if (e == Event::TurnCW && pop_sel_ + 1 < count(sel_)) pop_sel_++;
+      else if (e == Event::TurnCCW && pop_sel_ > 0) pop_sel_--;
+      else if (e == Event::Click) { v_[sel_] = LO[sel_] + pop_sel_; pop_ = false; clamp_day(); }
+      else if (e == Event::Back) pop_ = false;
+      return 0;
     }
-    int dim = days_in_month(v_[0], v_[1]);
-    if (v_[2] > dim) v_[2] = dim;
+    if (e == Event::TurnCW && sel_ < ROWS - 1) sel_++;
+    else if (e == Event::TurnCCW && sel_ > 0) sel_--;
+    else if (e == Event::Click) {
+      if (sel_ == ROWS - 1) return 1;
+      pop_ = true;
+      pop_sel_ = v_[sel_] - LO[sel_];
+    } else if (e == Event::Back) return -1;
     return 0;
   }
   int64_t local() const { return unix_from_civil(v_[0], v_[1], v_[2], v_[3], v_[4], 0); }
   void render(GFXcanvas1& c) const {
-    draw::title(c, "Set time");
-    static const char* const LABEL[5] = {"year", "month", "day", "hour", "min"};
-    static const int16_t W[5] = {78, 50, 50, 50, 50};
-    int16_t x = 26;
-    char s[8];
-    for (int i = 0; i < 5; i++) {
-      snprintf(s, sizeof s, i == 0 ? "%04d" : "%02d", v_[i]);
-      draw::button(c, s, x, 80, W[i], 46, cur_ == i);
-      draw::text_at(c, LABEL[i], x + 2, 150, draw::FONT_SMALL);
-      x += W[i] + (i == 2 ? 30 : 12);
+    const bool h24 = settings().clock_24h;
+    static char rows[ROWS][32];
+    char hv[8];
+    snprintf(rows[0], 32, "Year: %d", v_[0]);
+    snprintf(rows[1], 32, "Month: %s", MONTH_LONG[v_[1] - 1]);
+    snprintf(rows[2], 32, "Day: %d (%s)", v_[2], WEEKDAY_LONG[weekday(v_[2])]);
+    hour_text(hv, sizeof hv, v_[3], h24);
+    snprintf(rows[3], 32, "Hour: %s", hv);
+    snprintf(rows[4], 32, "Minute: %02d", v_[4]);
+    snprintf(rows[5], 32, "Save");
+    const char* items[ROWS] = {rows[0], rows[1], rows[2], rows[3], rows[4], rows[5]};
+    const Settings& s = settings();
+    char zt[40], foot[64];
+    zone_text(zt, sizeof zt, tz_find(s.utc_offset_min, s.us_dst), s.tz_label);
+    snprintf(foot, sizeof foot, "%s, seconds set to 0", zt);
+    draw::menu_page(c, "Set time", items, ROWS, sel_, foot);
+    if (!pop_) return;
+    // One name buffer per field, so each pop-up keeps its own scroll window (draw.cpp).
+    static char years[75][6], days[31][18], hours[24][8], mins[60][4];
+    const char* list[75];
+    const int n = count(sel_);
+    for (int i = 0; i < n; i++) {
+      const int v = LO[sel_] + i;
+      switch (sel_) {
+        case 0: snprintf(years[i], 6, "%d", v); list[i] = years[i]; break;
+        case 1: list[i] = MONTH_LONG[i]; break;
+        case 2: snprintf(days[i], 18, "%d (%s)", v, WEEKDAY_SHORT[weekday(v)]); list[i] = days[i]; break;
+        case 3: hour_text(hours[i], 8, v, h24); list[i] = hours[i]; break;
+        default: snprintf(mins[i], 4, "%02d", v); list[i] = mins[i]; break;
+      }
     }
-    draw::button(c, "Save", 145, 172, 110, 40, cur_ == 5);
-    draw::text_centered(c, "local time, seconds set to 0", 250, draw::FONT_SMALL);
-    draw::text_centered(c, "turn: change   click: next", 285, draw::FONT_SMALL);
+    draw::popup(c, list, n, pop_sel_, v_[sel_] - LO[sel_]);
   }
 
  private:
+  static constexpr int ROWS = 6;
+  static constexpr int LO[5] = {2025, 1, 1, 0, 0};
+  static constexpr const char* MONTH_LONG[12] = {"January", "February", "March", "April", "May", "June", "July",
+                                                 "August", "September", "October", "November", "December"};
+  static constexpr const char* WEEKDAY_LONG[7] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday",
+                                                  "Friday", "Saturday"};
+  int count(int f) const {
+    static const int N[5] = {75, 12, 31, 24, 60};
+    return f == 2 ? days_in_month(v_[0], v_[1]) : N[f];
+  }
+  int weekday(int day) const { return civil_from_unix(unix_from_civil(v_[0], v_[1], day, 12, 0, 0)).weekday; }
+  static void hour_text(char* out, size_t n, int h, bool h24) {
+    if (h24) snprintf(out, n, "%02d", h);
+    else snprintf(out, n, "%d %s", h % 12 ? h % 12 : 12, h < 12 ? "AM" : "PM");
+  }
+  void clamp_day() {
+    const int dim = days_in_month(v_[0], v_[1]);
+    if (v_[2] > dim) v_[2] = dim;
+  }
   int v_[5] = {2026, 1, 1, 0, 0};
-  int cur_ = 0;
+  int sel_ = 0, pop_sel_ = 0;
+  bool pop_ = false;
 };
 
 // Digit layout is last: it is shown only in developer mode (D031), so the list is cut short.

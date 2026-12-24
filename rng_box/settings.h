@@ -89,6 +89,12 @@ struct Settings {
   uint8_t coin_hist_len;      // kept history: number of flips, 0..64
   uint32_t coin_hist_lo, coin_hist_hi;  // kept history, bit i = flip i back (1 = heads)
   uint32_t coin_count;        // kept flip count
+  // 0.9.71 (D066): each simulation's own settings, by anim.h index (Game of Life keeps its
+  // life_* settings). 0 = default for each.
+  uint8_t sim_timeout[6];     // Standby after: index into LIFE_TIMEOUT_MIN is (code + 3) % 9; 0 = 8 min
+  uint8_t sim_cell_px[3];     // rule simulations (Day and Night, Seeds, Maze rule): 2, 4, 8, 16; 0 = its default
+  uint8_t sim_dead_edges[3];  // 1 = cells past the edge are dead (0: borders loop round)
+  uint8_t sim_flip_idx[3];    // index into LIFE_FLIP_PER100; 0 = off
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its
@@ -114,6 +120,11 @@ inline uint16_t fire_lightning_gens(int8_t n) {
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017
 // Random cell flips, in flips per 100 generations: off, 1/100 gens, 1/10, 1/gen, 3/gen, 10/gen
 constexpr uint16_t LIFE_FLIP_PER100[] = {0, 1, 10, 100, 300, 1000};
+constexpr uint8_t LIFE_TIMEOUT_COUNT = sizeof LIFE_TIMEOUT_MIN / sizeof LIFE_TIMEOUT_MIN[0];
+constexpr uint8_t LIFE_FLIP_COUNT = sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0];
+// D066: a simulation's Standby after, stored shifted so 0 = 8 min (index 3).
+inline uint8_t sim_timeout_idx(uint8_t code) { return (code + 3) % LIFE_TIMEOUT_COUNT; }
+inline uint8_t sim_timeout_code(uint8_t idx) { return (idx + LIFE_TIMEOUT_COUNT - 3) % LIFE_TIMEOUT_COUNT; }
 
 Settings& settings();        // live copy; edit it, then call settings_save()
 inline uint32_t standby_after_ms() { return standby_after_min(settings().standby_after) * 60000UL; }

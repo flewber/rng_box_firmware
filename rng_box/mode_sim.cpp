@@ -56,9 +56,7 @@ class SimMode : public Mode {
         settings_page_ = true;
         popup_ = false;
         row_ = 0;
-        firewall_before_ = settings().fire_firewall;
-        loop_before_ = settings().fire_loop;
-        lightning_before_ = settings().fire_lightning;
+        snap_ = snapshot();
       }
       return true;
     }
@@ -80,27 +78,7 @@ class SimMode : public Mode {
       info_pages_ = draw::text_page(c, anim::title(sel_), anim::info(sel_), info_page_);
       return;
     }
-    if (settings_page_) {
-      const Settings& s = settings();
-      static char rows[ROWS][40];
-      snprintf(rows[R_LOOP], 40, "Induce loop fire: %s", s.fire_loop ? "true" : "false");
-      snprintf(rows[R_FIREWALL], 40, "Firewall: %s", s.fire_firewall || s.fire_loop ? "true" : "false");
-      if (s.fire_loop) snprintf(rows[R_LIGHTNING], 40, "Lightning: off");
-      else snprintf(rows[R_LIGHTNING], 40, "Lightning: every %u gens", fire_lightning_gens(s.fire_lightning));
-      const char* items[ROWS] = {rows[0], rows[1], rows[2]};
-      draw::menu_page(c, "Forest fire settings", items, ROWS, row_,
-                      s.fire_loop ? "Set by Induce loop fire" : nullptr);
-      if (popup_) {
-        static char names[N_LIGHTNING][16];
-        const char* list[N_LIGHTNING];
-        for (int i = 0; i < N_LIGHTNING; i++) {
-          snprintf(names[i], 16, "%u gens", fire_lightning_gens(FIRE_LIGHTNING_MIN + i));
-          list[i] = names[i];
-        }
-        draw::popup(c, list, N_LIGHTNING, pop_sel_, s.fire_lightning - FIRE_LIGHTNING_MIN);
-      }
-      return;
-    }
+    if (settings_page_) { render_settings(c); return; }
     anim::render(sel_, c);
     // T042: the name and one metadata item, for the first 6 s and while the icons show
     // (the rule itself is on the info page).
@@ -125,7 +103,10 @@ class SimMode : public Mode {
     full_next_ = false;
     return r;
   }
-  uint32_t idle_timeout_ms() const override { return LIFE_TIMEOUT_MIN[settings().life_timeout_idx] * 60UL * 1000UL; }
+  // D066: each simulation's own Standby after (Life's setting until 0.9.70).
+  uint32_t idle_timeout_ms() const override {
+    return LIFE_TIMEOUT_MIN[sim_timeout_idx(settings().sim_timeout[sel_])] * 60UL * 1000UL;
+  }
   bool full_refresh_on_leave() const override { return true; }  // D015, as Life
 
  private:
@@ -142,24 +123,117 @@ class SimMode : public Mode {
     Serial.printf("[sim] %s (start took %lu ms of TRNG)\n", anim::title(sel_), (unsigned long)(millis() - t0));
   }
 
-  // Forest fire settings page (0.9.44, 0.9.45, 0.9.51): row 0 Induce loop fire (click toggles;
-  // true shows Firewall on and Lightning off and keeps the cursor on row 0, the stored Firewall
-  // and Lightning values are kept for when it is false), row 1 Firewall (click toggles), row 2
-  // Lightning (click opens a pop-up of 8 to 256 generations: turn moves, click chooses,
-  // Back closes). Back from the page saves; a Firewall change starts a new run (the walls
-  // are laid at the start), a Lightning change applies to the run on screen.
-  static constexpr uint8_t ROWS = 3, R_LOOP = 0, R_FIREWALL = 1, R_LIGHTNING = 2;
-  static constexpr int N_LIGHTNING = FIRE_LIGHTNING_MAX - FIRE_LIGHTNING_MIN + 1;
+  // Settings page (D066, Alec 2026-12-24: every simulation has its own, nothing shared).
+  // Rows by simulation:
+  //   Day and Night, Seeds, Maze rule: Cell size, Loop borders, Random flips, Standby after
+  //   Crystal growth, Generate maze and solve: Standby after
+  //   Forest fire: Induce loop fire, Firewall, Lightning, Standby after (0.9.44 to 0.9.51;
+  //   Induce loop fire true sets Firewall and Lightning, so the cursor skips them)
+  // Click toggles a true/false row or opens a pop-up (turn, click to choose, Back to close).
+  // Back from the page saves; a change to the grid (cell size, borders, firewall, loop fire)
+  // starts a new run, the rest apply to the run on screen.
+  enum Row : uint8_t { R_SIZE, R_WRAP, R_FLIPS, R_LOOP, R_FIREWALL, R_LIGHTNING, R_TIMEOUT };
+  static constexpr uint8_t SIZES[4] = {2, 4, 8, 16};
+  static constexpr const char* FLIP_NAMES[6] = {"off", "1 per 100 gens", "1 per 10 gens", "1 per gen",
+                                                "3 per gen", "10 per gen"};
+  bool rule() const { return sel_ < 3; }
+  uint8_t rows(Row* out) const {
+    uint8_t n = 0;
+    if (rule()) { out[n++] = R_SIZE; out[n++] = R_WRAP; out[n++] = R_FLIPS; }
+    if (sel_ == 5) { out[n++] = R_LOOP; out[n++] = R_FIREWALL; out[n++] = R_LIGHTNING; }
+    out[n++] = R_TIMEOUT;
+    return n;
+  }
+  bool row_off(Row r) const { return settings().fire_loop && (r == R_FIREWALL || r == R_LIGHTNING); }
+  uint8_t cell_px() const { const uint8_t v = settings().sim_cell_px[sel_]; return v ? v : (sel_ == 0 ? 4 : 2); }
+  // What a change must restart: the grid's shape and the fire's walls.
+  uint32_t snapshot() const {
+    const Settings& s = settings();
+    return rule() ? (uint32_t)cell_px() << 8 | s.sim_dead_edges[sel_]
+                  : (uint32_t)s.fire_firewall << 1 | s.fire_loop;
+  }
+  static void timeout_text(char* out, size_t n, uint16_t t) {
+    if (t >= 60) snprintf(out, n, "%u h", t / 60); else snprintf(out, n, "%u min", t);
+  }
+  int pop_count(Row r) const {
+    return r == R_SIZE ? 4 : r == R_FLIPS ? 6 : r == R_LIGHTNING ? N_LIGHTNING : LIFE_TIMEOUT_COUNT;
+  }
+  int pop_value(Row r) const {
+    const Settings& s = settings();
+    switch (r) {
+      case R_SIZE: for (int i = 0; i < 4; i++) if (SIZES[i] == cell_px()) return i; return 1;
+      case R_FLIPS: return s.sim_flip_idx[sel_];
+      case R_LIGHTNING: return s.fire_lightning - FIRE_LIGHTNING_MIN;
+      default: return sim_timeout_idx(s.sim_timeout[sel_]);
+    }
+  }
+  void pop_set(Row r, int i) {
+    Settings& s = settings();
+    switch (r) {
+      case R_SIZE: s.sim_cell_px[sel_] = SIZES[i]; break;
+      case R_FLIPS: s.sim_flip_idx[sel_] = i; break;
+      case R_LIGHTNING: s.fire_lightning = FIRE_LIGHTNING_MIN + i; break;
+      default: s.sim_timeout[sel_] = sim_timeout_code(i); break;
+    }
+  }
+
+  void render_settings(GFXcanvas1& c) {
+    const Settings& s = settings();
+    Row r[7];
+    const uint8_t n = rows(r);
+    static char lines[7][44];
+    const char* items[7];
+    char tv[12];
+    for (uint8_t i = 0; i < n; i++) {
+      switch (r[i]) {
+        case R_SIZE: snprintf(lines[i], 44, "Cell size: %u px", cell_px()); break;
+        case R_WRAP: snprintf(lines[i], 44, "Loop borders: %s", s.sim_dead_edges[sel_] ? "false" : "true"); break;
+        case R_FLIPS: snprintf(lines[i], 44, "Random flips: %s", FLIP_NAMES[s.sim_flip_idx[sel_]]); break;
+        case R_LOOP: snprintf(lines[i], 44, "Induce loop fire: %s", s.fire_loop ? "true" : "false"); break;
+        case R_FIREWALL: snprintf(lines[i], 44, "Firewall: %s", s.fire_firewall || s.fire_loop ? "true" : "false"); break;
+        case R_LIGHTNING:
+          if (s.fire_loop) snprintf(lines[i], 44, "Lightning: off");
+          else snprintf(lines[i], 44, "Lightning: every %u gens", fire_lightning_gens(s.fire_lightning));
+          break;
+        case R_TIMEOUT:
+          timeout_text(tv, sizeof tv, LIFE_TIMEOUT_MIN[sim_timeout_idx(s.sim_timeout[sel_])]);
+          snprintf(lines[i], 44, "Standby after: %s", tv);
+          break;
+      }
+      items[i] = lines[i];
+    }
+    static char title[40];
+    snprintf(title, sizeof title, "%s settings", sel_ == 4 ? "Maze solve" : anim::title(sel_));
+    draw::menu_page(c, title, items, n, row_, sel_ == 5 && s.fire_loop ? "Set by Induce loop fire" : nullptr);
+    if (!popup_) return;
+    static char names[N_LIGHTNING > 9 ? N_LIGHTNING : 9][20];
+    const char* list[9];
+    const Row pr = r[row_];
+    const int pn = pop_count(pr);
+    for (int i = 0; i < pn; i++) {
+      switch (pr) {
+        case R_SIZE: snprintf(names[i], 20, "%u px", SIZES[i]); break;
+        case R_FLIPS: snprintf(names[i], 20, "%s", FLIP_NAMES[i]); break;
+        case R_LIGHTNING: snprintf(names[i], 20, "%u gens", fire_lightning_gens(FIRE_LIGHTNING_MIN + i)); break;
+        default: timeout_text(names[i], 20, LIFE_TIMEOUT_MIN[i]); break;
+      }
+      list[i] = names[i];
+    }
+    draw::popup(c, list, pn, pop_sel_, pop_value(pr));
+  }
 
   bool settings_event(Event e, bool turn) {
     Settings& s = settings();
+    Row r[7];
+    const uint8_t n = rows(r);
+    if (row_ >= n) row_ = 0;
     const int d = e == Event::TurnCW ? 1 : -1;  // D039: CW = down
     if (popup_) {
       if (turn) {
         int v = pop_sel_ + d;
-        if (v >= 0 && v < N_LIGHTNING) pop_sel_ = v;
+        if (v >= 0 && v < pop_count(r[row_])) pop_sel_ = v;
       } else if (e == Event::Click) {
-        s.fire_lightning = FIRE_LIGHTNING_MIN + pop_sel_;
+        pop_set(r[row_], pop_sel_);
         popup_ = false;
       } else if (e == Event::Back) {
         popup_ = false;
@@ -168,33 +242,32 @@ class SimMode : public Mode {
     }
     if (turn) {
       int v = row_ + d;
-      if (v >= 0 && v < (s.fire_loop ? 1 : ROWS)) row_ = v;  // loop: the other rows are set by it
+      while (v >= 0 && v < n && row_off(r[v])) v += d;  // skip rows Induce loop fire sets
+      if (v >= 0 && v < n) row_ = v;
     } else if (e == Event::Click) {
-      if (row_ == R_LOOP) {
-        s.fire_loop ^= 1;
-      } else if (row_ == R_FIREWALL) {
-        s.fire_firewall ^= 1;
-      } else {
-        popup_ = true;
-        pop_sel_ = s.fire_lightning - FIRE_LIGHTNING_MIN;
+      switch (r[row_]) {
+        case R_WRAP: s.sim_dead_edges[sel_] ^= 1; break;
+        case R_LOOP: s.fire_loop ^= 1; break;
+        case R_FIREWALL: s.fire_firewall ^= 1; break;
+        default: popup_ = true; pop_sel_ = pop_value(r[row_]); break;
       }
     } else if (e == Event::Back) {
       settings_page_ = false;
-      const bool layout = s.fire_firewall != firewall_before_ || s.fire_loop != loop_before_;
-      if (layout || s.fire_lightning != lightning_before_) settings_save();
-      if (layout) start();  // walls and the loop's start are laid at the start of a run
+      settings_save();  // writes flash only if something changed
+      if (snapshot() != snap_) start();  // the grid or the walls changed: a new run
       else full_next_ = true;
     }
     return true;  // Action does nothing on the settings page
   }
 
+  static constexpr int N_LIGHTNING = FIRE_LIGHTNING_MAX - FIRE_LIGHTNING_MIN + 1;
+  uint32_t snap_ = 0;
+  uint8_t row_ = 0;
+  bool popup_ = false;
+  int pop_sel_ = 0;
   uint8_t sel_ = 0;
   uint32_t hold_until_ = 0, caption_until_ = 0, icon_until_ = 0;
   bool full_next_ = true, info_ = false, settings_page_ = false, info_focus_ = true;
-  uint8_t firewall_before_ = 0, loop_before_ = 0, row_ = 0;
-  int8_t lightning_before_ = 0;
-  bool popup_ = false;
-  int pop_sel_ = 0;
   uint8_t info_page_ = 0, info_pages_ = 1;
 };
 

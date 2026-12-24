@@ -98,7 +98,8 @@ uint32_t storage_until = 0;       // millis() when the highlighted choice is tak
 uint8_t storage_shown_s = 0;      // the seconds left on the panel
 constexpr uint32_t STORAGE_COUNTDOWN_MS = 20000;
 bool relock_open = false;    // Settings > Convert to locked demo mode: the confirm pop-up
-// D054, T044: the intro page that is up (0 none, 1 controls, 2 overview). Only a dial
+// D054, T044, D065: the intro page that is up (0 none, 1 "click to begin", 2 controls,
+// 3 overview). The splash plays between 1 and 2. Only a dial
 // click moves on; the configured action never runs until the main menu (Alec, 2026-12-24).
 uint8_t intro_page = 0;
 void show_splash();
@@ -354,8 +355,7 @@ void start_welcome() {
   Serial.println("[ui] first-use welcome");
   go(Screen::Home);
   home_sel = 0;
-  show_splash();
-  intro_page = 1;
+  intro_page = 1;  // D065: the splash comes after the first dial click
   pending_hint = Refresh::Full;
   dirty = true;
 }
@@ -366,8 +366,13 @@ void start_welcome() {
 bool controls_event(Event e) {
   if (intro_page) {
     if (e == Event::ActionHold) return false;
-    if (e == Event::Click && intro_page == 1) { intro_page = 2; dirty = true; }
-    else if (e == Event::Back && intro_page == 2) { intro_page = 1; dirty = true; }
+    if (e == Event::Click && intro_page == 1) {
+      show_splash();
+      intro_page = 2;
+      pending_hint = Refresh::Full;
+      dirty = true;
+    } else if (e == Event::Click && intro_page == 2) { intro_page = 3; dirty = true; }
+    else if (e == Event::Back && intro_page == 3) { intro_page = 2; dirty = true; }
     else if (e == Event::Click) {
       settings().welcome_seen = 1;
       settings_save();
@@ -592,9 +597,11 @@ void render_storage(GFXcanvas1& c) {
   draw::text_centered(c, f, c.height() - 10, draw::FONT_SMALL);
 }
 
+// D060 as changed 2026-12-24 (Alec): No goes back to the Settings menu, nothing stored.
 void storage_choose() {
   storage_open = false;
-  enter_storage(storage_sel == 0);
+  if (storage_sel == 0) enter_storage();
+  else dirty = true;
 }
 
 // Turn: Yes / No (and the countdown starts again); click: take it; Back: cancel.
@@ -726,8 +733,9 @@ void handle(Event e) {
 }
 
 void render(GFXcanvas1& c) {
-  if (intro_page == 1) { welcome::draw_controls(c); return; }
-  if (intro_page == 2) { welcome::draw_overview(c); return; }
+  if (intro_page == 1) { welcome::draw_start(c); return; }
+  if (intro_page == 2) { welcome::draw_controls(c); return; }
+  if (intro_page == 3) { welcome::draw_overview(c); return; }
   draw::clear(c);
   switch (screen) {
     case Screen::Home: {
@@ -824,6 +832,7 @@ void show_splash() {
 }
 }  // namespace
 
+constexpr int32_t SPLASH_AFTER_OFF_S = 24 * 3600;  // D064: a day
 void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
   rtc_ok = rtc_ok_;
   restore_panel(tag);
@@ -862,8 +871,16 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
   // or too chattery to catch, not a power-on: a 3 s splash with a full refresh there looked
   // like the box ignoring the press. Power lost while awake (battery or SHIM switched while
   // on) leaves tag 0, so that boot still shows it.
+  // D064 (Alec, 2026-12-24): also after a long time off. The RTC keeps the time of the
+  // last clean switch-off (rtc_mark_switch_off, every standby and every minute tick), so a
+  // power-on SPLASH_AFTER_OFF_S or more after it (SHIM off for days, a flat battery that
+  // got charged, a static standby left alone) gets the splash too. The mark wraps every
+  // 24.3 days (21 bits of seconds), so after a month off there is about a 1 in 24 chance
+  // that it reads as recent and the splash is skipped. A button seen at boot never shows it.
   const bool clean_off = (tag >> 25) == TAG_MAGIC;
-  if (w == WakeSource::PowerOn && unlock::full() && !clean_off) show_splash();
+  const int32_t off_s = rtc_ok ? rtc_since_switch_off() : -1;
+  const bool long_off = off_s < 0 || off_s >= SPLASH_AFTER_OFF_S;
+  if (w == WakeSource::PowerOn && unlock::full() && (!clean_off || long_off)) show_splash();
   wake(w);
 }
 

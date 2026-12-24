@@ -61,14 +61,28 @@ constexpr int HIST = 64;
 uint32_t hist[HIST];
 const Rule* rule = nullptr;
 
+uint16_t flip_acc = 0;  // D066 random flips: accumulator in flips per 100 generations
+uint32_t flips = 0;     // flips this run; a run with any never ends by itself
+
+uint8_t rule_index(const Rule& r) { return (uint8_t)(&r - RULES); }
+uint8_t rule_px(uint8_t i) { const uint8_t v = settings().sim_cell_px[i]; return v ? v : RULES[i].px; }
+
 void rule_start(const Rule& r) {
   rule = &r;
-  geom = life::geom_for(r.px);
+  const uint8_t ri = rule_index(r);
+  geom = life::geom_for(rule_px(ri), !settings().sim_dead_edges[ri]);
+  flip_acc = 0;
+  flips = 0;
   geom.born = r.born;
   geom.survive = r.survive;
   life::clear(geom, *cur);
   int x0 = 0, y0 = 0, w = geom.w, h = geom.h;
-  if (r.blob) { w = h = r.blob; x0 = (geom.w - w) / 2; y0 = (geom.h - h) / 2; }
+  if (r.blob) {  // never bigger than the grid (16 px cells: 25 x 18)
+    w = r.blob < geom.w ? r.blob : geom.w;
+    h = r.blob < geom.h ? r.blob : geom.h;
+    x0 = (geom.w - w) / 2;
+    y0 = (geom.h - h) / 2;
+  }
   for (int y = y0; y < y0 + h; y++)
     for (int x = x0; x < x0 + w; x++)
       if (trng_bits(1)) cur->r[y][x >> 5] |= 1u << (x & 31);
@@ -80,6 +94,12 @@ bool rule_frame() {
   if (done_at) { if (!hold_over()) return false; rule_start(*rule); return true; }
   life::step(geom, *cur, *nxt);
   life::Grid* t = cur; cur = nxt; nxt = t;
+  const uint16_t per100 = LIFE_FLIP_PER100[settings().sim_flip_idx[rule_index(*rule)]];
+  for (flip_acc += per100; flip_acc >= 100; flip_acc -= 100, flips++) {  // as Life's Random flips
+    const int x = (int)trng_uniform(geom.w), y = (int)trng_uniform(geom.h);
+    cur->r[y][x >> 5] ^= 1u << (x & 31);
+  }
+  if (flips) { count++; return true; }  // flipped: no end detection
   uint32_t h = life::id_hash(geom, *cur);
   for (int k = 0; k < HIST && k < (int)count; k++)
     if (hist[k] == h) { done_at = millis() | 1; return true; }
@@ -372,7 +392,7 @@ const char* const CAPS[COUNT - 3] = {"Crystal growth: random walkers stick",
                                      "Maze: random carve, then flood fill solve", "Forest fire: grow, lightning, burn"};
 const char* const INFO[COUNT] = {
     // Day and Night
-    "On 4 px cells; the edges loop round. Each generation, every cell counts its 8 "
+    "4 px cells and looping edges by default (gear: cell size, borders, random flips). Each generation, every cell counts its 8 "
     "neighbours, and all cells change at once:\n"
     "- a dead (white) cell is born with 3, 6, 7 or 8;\n"
     "- a live (black) cell survives with 3, 4, 6, 7 or 8.\n\n"
@@ -381,7 +401,7 @@ const char* const INFO[COUNT] = {
     "Start: each cell is one bit from the hardware TRNG.\n\n"
     "Rule code: B3678/S34678 (B: born with, S: survives with).",
     // Seeds
-    "On 2 px cells; the edges loop round. Each generation, every cell counts its 8 "
+    "2 px cells and looping edges by default (gear: cell size, borders, random flips). Each generation, every cell counts its 8 "
     "neighbours, and all cells change at once:\n"
     "- a dead cell is born with exactly 2;\n"
     "- every live cell dies: none survives.\n\n"
@@ -389,7 +409,7 @@ const char* const INFO[COUNT] = {
     "Start: an 8 x 8 patch in the middle, one hardware TRNG bit per cell.\n\n"
     "Rule code: B2/S (B: born with, S: survives with; nothing after S: none survive).",
     // Maze rule
-    "On 2 px cells; the edges loop round. Each generation, every cell counts its 8 "
+    "2 px cells and looping edges by default (gear: cell size, borders, random flips). Each generation, every cell counts its 8 "
     "neighbours, and all cells change at once:\n"
     "- a dead cell is born with exactly 3;\n"
     "- a live cell survives with 1 to 5.\n\n"
@@ -434,7 +454,7 @@ const char* info(uint8_t i) { return i < COUNT ? INFO[i] : ""; }
 
 bool take_full_request() { bool r = full_request; full_request = false; return r; }
 
-bool has_settings(uint8_t i) { return i == 5; }  // Forest fire: Firewall, Lightning
+bool has_settings(uint8_t i) { return i < COUNT; }  // D066: every simulation has its own settings page
 
 void start(uint8_t i) {
   switch (i) {

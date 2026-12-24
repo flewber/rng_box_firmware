@@ -51,10 +51,25 @@ void draw_controls(GFXcanvas1& c) {
 // emblem small, and the one thing to do.
 void draw_begin(GFXcanvas1& c) {
   draw::clear(c);
-  draw::emblem(c, c.width() / 2 - draw::EMBLEM_TIP_X / 2, 22, 2);
-  text_mid(c, BEGIN_LINE_1, c.width() / 2, 176, draw::FONT_MED);
-  text_mid(c, BEGIN_LINE_2, c.width() / 2, 214, draw::FONT_MED);
-  text_mid(c, BEGIN_LINE_3, c.width() / 2, 252, draw::FONT_MED);
+  draw::emblem(c, c.width() / 2 - draw::EMBLEM_TIP_X / 2, 16, 2);
+  const char* const L[] = {"Power on the box by", "clicking the Reset", "button on the back", "of the box"};
+  int16_t y = 160;
+  for (const char* l : L) { text_mid(c, l, c.width() / 2, y, draw::FONT_MED); y += 38; }
+}
+
+// D065: the first page after power-on. The dial sits below the screen on the right.
+void draw_start(GFXcanvas1& c) {
+  draw::clear(c);
+  text_mid(c, "Click the", 170, 90, draw::FONT_MED);
+  text_mid(c, "navigation stick", 170, 130, draw::FONT_MED);
+  text_mid(c, "to begin", 170, 170, draw::FONT_MED);
+  // A thick arrow from under the text to the bottom-right corner.
+  const int16_t x0 = 250, y0 = 200, x1 = 380, y1 = 284;
+  for (int k = -3; k <= 3; k++) {
+    c.drawLine(x0 + k, y0, x1 - 16 + k, y1 - 11, draw::BLACK);
+    c.drawLine(x0, y0 + k, x1 - 16, y1 - 11 + k, draw::BLACK);
+  }
+  c.fillTriangle(x1, y1, x1 - 34, y1 - 6, x1 - 12, y1 - 32, draw::BLACK);
 }
 
 // T044: the last intro page, before the main menu.

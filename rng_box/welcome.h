@@ -10,10 +10,10 @@ namespace welcome {
 // (below the screen, right: turn and click), and "Click the dial to start".
 void draw_controls(GFXcanvas1& c);
 // T044 (0.9.69): the page the box is wrapped with, and the overview page after the controls.
-// The begin text names the SHIM power button; wording waits on Alec (where the button is).
-constexpr const char* BEGIN_LINE_1 = "Press the power button";
-constexpr const char* BEGIN_LINE_2 = "on the back of the box";
-constexpr const char* BEGIN_LINE_3 = "to begin";
+// D065 (Alec, 2026-12-24): the begin page names the Reset button, and power-on first shows
+// a page asking for a dial click, with an arrow to the dial (bottom right), so Kevin is
+// looking at the screen when the splash comes up.
 void draw_begin(GFXcanvas1& c);
+void draw_start(GFXcanvas1& c);
 void draw_overview(GFXcanvas1& c);
 }  // namespace welcome
