@@ -32,9 +32,10 @@ life::Grid g_a, g_b;
 life::Grid *cur = &g_a, *nxt = &g_b;
 life::Geom geom{};
 constexpr int SW = 100, SH = 75;   // largest byte grid used (4 px cells)
-uint8_t st[SW * SH], st2[SW * SH];
-uint16_t q[100 * 75];              // maze stack and BFS queue
-uint8_t par[100 * 75];             // BFS: direction back to the parent
+constexpr int MAZE_MAX = 200 * 150;  // D099: the maze at 2 px (199 x 149 units)
+uint8_t st[MAZE_MAX], st2[SW * SH];
+uint16_t q[MAZE_MAX];              // maze stack and BFS queue
+uint8_t par[MAZE_MAX];             // BFS: direction back to the parent
 uint32_t count = 0;                // steps or frames, per demo
 uint32_t done_at = 0;              // millis() when a finite demo finished; 0 while running
 constexpr uint32_t HOLD_MS = 6000;  // how long a finished crystal or maze stays up
@@ -61,7 +62,7 @@ constexpr int HIST = 64;
 uint32_t hist[HIST];
 const Rule* rule = nullptr;
 
-uint16_t flip_acc = 0;  // D066 random flips: accumulator in flips per 100 generations
+uint16_t flip_acc = 0;  // D066 random flips: accumulator in flips per 128 generations (D098)
 uint32_t flips = 0;     // flips this run; a run with any never ends by itself
 
 // ---------- 6: Merry Christmas (D071, Alec 2026-12-24; T045 "plate-halo") ----------
@@ -283,8 +284,8 @@ bool rule_frame() {
   life::step(geom, *cur, *nxt);
   life::Grid* t = cur; cur = nxt; nxt = t;
   if (xmas()) xmas_apply(*cur);
-  const uint16_t per100 = xmas() ? 0 : LIFE_FLIP_PER100[settings().sim_flip_idx[rule_index(*rule)]];
-  for (flip_acc += per100; flip_acc >= 100; flip_acc -= 100, flips++) {  // as Life's Random flips
+  const uint16_t per128 = xmas() ? 0 : LIFE_FLIP_PER128[settings().sim_flip_idx[rule_index(*rule)]];
+  for (flip_acc += per128; flip_acc >= 128; flip_acc -= 128, flips++) {  // as Life's Random flips
     const int x = (int)trng_uniform(geom.w), y = (int)trng_uniform(geom.h);
     cur->r[y][x >> 5] ^= 1u << (x & 31);
   }
@@ -384,12 +385,26 @@ void dla_render(GFXcanvas1& c) {
       if (st[y * CW + x]) c.fillRect(x * 4, y * 4, 4, 4, BLACK);
 }
 
-// ---------- 4: maze, 4 px units, 99 x 75 units = 49 x 37 maze cells ----------
+// ---------- 4: maze, 4 px units (D099: 2, 4, 8 or 16 px), 99 x 75 units = 49 x 37 maze cells at 4 px ----------
 // st: 1 wall, 0 open, 2 reached by the flood, 3 on the solution path. Flood and path are
 // both drawn grey: when the goal is reached the flood clears and only the path stays grey
 // (T031: a 1 px flood dot was too small to see, and a 2 px black path looked like a wall).
-constexpr int UW = 99, UH = 75, MW = 49, MH = 37, MOX = 2;
-constexpr int CARVE_STEPS = 80, FLOOD_STEPS = 140;
+// D099: the grid follows the cell size: units = screen / px, made odd (walls on both edges);
+// maze cells = (units - 1) / 2. Steps per update scale with the cell count, so a maze takes
+// about as many updates at every size (4 px: 80 carve and 140 flood steps, as before).
+int MPX = 4, UW = 99, UH = 75, MW = 49, MH = 37, MOX = 2, MOY = 0;
+int CARVE_STEPS = 80, FLOOD_STEPS = 140;
+void maze_geometry() {
+  const uint8_t v = settings().maze_px;
+  MPX = v == 2 || v == 8 || v == 16 ? v : 4;
+  UW = 400 / MPX; if (!(UW & 1)) UW--;
+  UH = 300 / MPX; if (!(UH & 1)) UH--;
+  MW = (UW - 1) / 2; MH = (UH - 1) / 2;
+  MOX = (400 - UW * MPX) / 2; MOY = (300 - UH * MPX) / 2;
+  const int k = (4 * 4) / (MPX * MPX) ? (4 * 4) / (MPX * MPX) : 0;  // 4x at 2 px, 1x at 4 px
+  CARVE_STEPS = k ? 80 * k : (MPX == 8 ? 20 : 5);
+  FLOOD_STEPS = k ? 140 * k : (MPX == 8 ? 35 : 9);
+}
 enum class MazePhase : uint8_t { Carve, Flood, Done };
 MazePhase phase;
 int sp, qh, qt;
@@ -398,6 +413,7 @@ bool full_request = false;  // 0.9.47 (Alec): a full refresh before each new maz
 int unit(int mx, int my) { return (2 * my + 1) * UW + 2 * mx + 1; }
 
 void maze_start() {
+  maze_geometry();
   memset(st, 1, UW * UH);
   int m = trng_uniform(MW * MH);
   st[unit(m % MW, m / MW)] = 0;
@@ -466,10 +482,10 @@ void maze_render(GFXcanvas1& c) {
   for (int y = 0; y < UH; y++)
     for (int x = 0; x < UW; x++) {
       uint8_t v = st[y * UW + x];
-      int16_t X = MOX + x * 4, Y = y * 4;
-      if (v == 1) c.fillRect(X, Y, 4, 4, BLACK);
+      int16_t X = MOX + x * MPX, Y = MOY + y * MPX;
+      if (v == 1) c.fillRect(X, Y, MPX, MPX, BLACK);
       else if (v >= 2)  // flood, and then the solution path: 50% grey
-        draw::grey(c, X, Y, 4, 4);
+        draw::grey(c, X, Y, MPX, MPX);
     }
 }
 
@@ -615,7 +631,7 @@ const char* const INFO[COUNT] = {
     "frost. (Far out, a walker takes one long step to save time.)\n\n"
     "Ends near the left and right edges; held 6 s, then a new one.",
     // Maze: make and solve
-    "Make: a random depth-first search on a 49 x 37 grid. From a random cell, knock down "
+    "Make: a random depth-first search on a 49 x 37 grid (4 px cells; gear: 2 to 16 px). From a random cell, knock down "
     "the wall to a random unvisited neighbour (picked by the TRNG) and move there; when "
     "stuck, back up. Then there is exactly one path between any two cells.\n\n"
     "Solve: a flood (grey) spreads from the top left, nearest cells first (breadth-first), "

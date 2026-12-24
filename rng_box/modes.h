@@ -51,7 +51,8 @@ ModeId mode_for_action(DefaultAction a);
 const char* action_name(DefaultAction a, uint8_t slot);  // "flip a coin", ...
 
 // Mode-specific hooks the UI needs outside the mode page.
-Mode& rng_mode(ModeId id);   // mode_rng.cpp
+Mode& rng_mode(ModeId id);
+void rng_clear_histories();  // D100: coin and card histories, RAM and kept   // mode_rng.cpp
 Mode& clock_mode();          // mode_clock.cpp
 Mode& life_mode();           // mode_life.cpp
 Mode& latch_mode();         // mode_latch.cpp (T004/T022 latch check, from Settings)

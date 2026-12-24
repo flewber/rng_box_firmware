@@ -134,8 +134,7 @@ class SimMode : public Mode {
   // starts a new run, the rest apply to the run on screen.
   enum Row : uint8_t { R_SIZE, R_WRAP, R_FLIPS, R_LOOP, R_FIREWALL, R_LIGHTNING, R_SPEED, R_LEN, R_MULT, R_CANDLE, R_MA, R_TIMEOUT };
   static constexpr uint8_t SIZES[4] = {2, 4, 8, 16};
-  static constexpr const char* FLIP_NAMES[6] = {"off", "1 per 100 gens", "1 per 10 gens", "1 per gen",
-                                                "3 per gen", "10 per gen"};
+  static constexpr const char* const* FLIP_NAMES = LIFE_FLIP_NAMES;  // D098
   bool rule() const { return sel_ < 3; }
   // Standby after code of this simulation (D066; Merry Christmas has its own byte, D071).
   uint8_t& tcode() const {
@@ -145,17 +144,23 @@ class SimMode : public Mode {
   uint8_t rows(Row* out) const {
     uint8_t n = 0;
     if (rule()) { out[n++] = R_SIZE; out[n++] = R_WRAP; out[n++] = R_FLIPS; }
+    if (sel_ == 4) out[n++] = R_SIZE;  // D099: the maze's cell size
     if (sel_ == 5) { out[n++] = R_LOOP; out[n++] = R_FIREWALL; out[n++] = R_LIGHTNING; }
     if (sel_ == 7) { out[n++] = R_SPEED; out[n++] = R_LEN; out[n++] = R_MULT; out[n++] = R_CANDLE; out[n++] = R_MA; }  // D074 Stock ticker
     out[n++] = R_TIMEOUT;
     return n;
   }
   bool row_off(Row r) const { return settings().fire_loop && (r == R_FIREWALL || r == R_LIGHTNING); }
-  uint8_t cell_px() const { const uint8_t v = settings().sim_cell_px[sel_]; return v ? v : (sel_ == 0 ? 4 : 2); }
+  uint8_t cell_px() const {
+    if (sel_ == 4) { const uint8_t v = settings().maze_px; return v ? v : 4; }  // D099
+    const uint8_t v = settings().sim_cell_px[sel_];
+    return v ? v : (sel_ == 0 ? 4 : 2);
+  }
   // What a change must restart: the grid's shape and the fire's walls.
   uint32_t snapshot() const {
     const Settings& s = settings();
-    return rule() ? (uint32_t)cell_px() << 8 | s.sim_dead_edges[sel_]
+    return sel_ == 4 ? (uint32_t)cell_px() << 8
+         : rule() ? (uint32_t)cell_px() << 8 | s.sim_dead_edges[sel_]
                   : (uint32_t)s.fire_firewall << 1 | s.fire_loop;
   }
   static void speed_text(char* out, size_t n, uint8_t i) {  // D074: time between generations
@@ -174,7 +179,7 @@ class SimMode : public Mode {
     if (t >= 60) snprintf(out, n, "%u h", t / 60); else snprintf(out, n, "%u min", t);
   }
   int pop_count(Row r) const {
-    return r == R_SIZE ? 4 : r == R_FLIPS ? 6 : r == R_LIGHTNING ? N_LIGHTNING : r == R_SPEED ? TICKER_SPEED_COUNT
+    return r == R_SIZE ? 4 : r == R_FLIPS ? LIFE_FLIP_COUNT : r == R_LIGHTNING ? N_LIGHTNING : r == R_SPEED ? TICKER_SPEED_COUNT
            : r == R_LEN ? TICKER_LEN_COUNT : r == R_MULT ? TICKER_MULT_COUNT : r == R_CANDLE ? TICKER_CANDLE_COUNT : r == R_MA ? TICKER_MA_COUNT : LIFE_TIMEOUT_COUNT;
   }
   int pop_value(Row r) const {
@@ -194,7 +199,7 @@ class SimMode : public Mode {
   void pop_set(Row r, int i) {
     Settings& s = settings();
     switch (r) {
-      case R_SIZE: s.sim_cell_px[sel_] = SIZES[i]; break;
+      case R_SIZE: if (sel_ == 4) s.maze_px = SIZES[i]; else s.sim_cell_px[sel_] = SIZES[i]; break;
       case R_FLIPS: s.sim_flip_idx[sel_] = i; break;
       case R_LIGHTNING: s.fire_lightning = FIRE_LIGHTNING_MIN + i; break;
       case R_SPEED: s.ticker_speed = i; break;
@@ -240,8 +245,8 @@ class SimMode : public Mode {
     snprintf(title, sizeof title, "%s settings", sel_ == 4 ? "Maze solve" : anim::title(sel_));
     draw::menu_page(c, title, items, n, row_, sel_ == 5 && s.fire_loop ? "Set by Induce loop fire" : nullptr);
     if (!popup_) return;
-    static char names[9][20];
-    const char* list[9];
+    static char names[16][20];
+    const char* list[16];
     const Row pr = r[row_];
     const int pn = pop_count(pr);
     for (int i = 0; i < pn; i++) {

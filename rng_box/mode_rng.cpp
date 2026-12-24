@@ -622,6 +622,17 @@ class RngMode : public Mode {
     return true;
   }
   bool coin_page_ = false, restored_ = false;
+ public:
+  // D100: Enter locked mode and Restore all defaults clear every coin and card history
+  // (RAM and the kept copy in settings).
+  void clear_history() {
+    hist_ = 0; hist_len_ = 0; count_ = 0; restored_ = true;
+    used_ = 0; left_ = 52; chist_n_ = 0;
+    Settings& s = settings();
+    s.coin_hist_lo = s.coin_hist_hi = s.coin_count = 0;
+    s.coin_hist_len = 0;
+  }
+ private:
   uint8_t coin_row_ = 0, hist_len_ = 0;
   uint64_t hist_ = 0;
 
@@ -753,3 +764,4 @@ RngMode modes[RNG_MODE_COUNT] = {RngMode(ModeId::Coin), RngMode(ModeId::Dice), R
 }  // namespace
 
 Mode& rng_mode(ModeId id) { return modes[(uint8_t)id < RNG_MODE_COUNT ? (uint8_t)id : 0]; }
+void rng_clear_histories() { for (auto& m : modes) m.clear_history(); }

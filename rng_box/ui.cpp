@@ -65,11 +65,13 @@ bool rng_locked(uint8_t i) {
 // locked; Developer mode is a LOCKED row until the last code; the bench rows and "Convert
 // to locked demo mode" only with developer mode on (D031).
 enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_STANDBY_AFTER, SET_STANDBY_FULL, SET_FLIP_ANIM, SET_UNLOCK, SET_STORAGE,
-                              SET_ABOUT, SET_DEVELOPER, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_RELOCK, SET_COUNT };
+                              SET_ABOUT, SET_DEVELOPER, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_RELOCK,
+                              SET_RESTORE, SET_COUNT };  // D100: SET_RESTORE listed after Storage
 uint8_t settings_rows(uint8_t* rows) {
   uint8_t n = 0;
   for (uint8_t i = SET_ACTION; i < SET_FLIP_ANIM; i++) rows[n++] = i;  // D085: flip animations moved to the coin and card pages
   rows[n++] = SET_STORAGE;
+  rows[n++] = SET_RESTORE;  // D100
   rows[n++] = SET_ABOUT;
   rows[n++] = SET_DEVELOPER;
   if (settings().developer)
@@ -100,6 +102,9 @@ uint8_t storage_sel = 0;          // 0 Yes (clear the screen), 1 No
 uint32_t storage_until = 0;       // millis() when the highlighted choice is taken
 uint8_t storage_shown_s = 0;      // the seconds left on the panel
 constexpr uint32_t STORAGE_COUNTDOWN_MS = 20000;
+enum PromptKind : uint8_t { PK_STORAGE, PK_LOCK, PK_RESTORE };  // D100, see open_prompt()
+uint8_t prompt_kind = PK_STORAGE;
+void open_prompt(uint8_t kind);
 bool relock_open = false;    // Settings > Convert to locked demo mode: the confirm pop-up
 // D054, T044, D065: the intro page that is up (0 none, 1 "click to begin", 2 controls,
 // 3 overview). The splash plays between 1 and 2. Only a dial
@@ -571,47 +576,88 @@ bool relock_event(Event e) {
   if (e == Event::TurnCW || e == Event::TurnCCW) relock_sel = e == Event::TurnCW ? 1 : 0;  // D039: CW down
   else if (e == Event::Click) {
     relock_open = false;
-    if (relock_sel == 1) {
-      unlock::relock();
-      Serial.println("[ui] entered locked mode: begin page, power off");
-      home_sel = 0;
-      set_sel = 0;
-      enter_standby();  // T044: the begin page, alarm off; now switch the SHIM off and wrap
-      return true;
-    }
+    if (relock_sel == 1) { open_prompt(PK_LOCK); return true; }  // D100: restore defaults first?
   } else if (e == Event::Back) relock_open = false;
   else if (e != Event::Action) return false;
   dirty = true;
   return true;
 }
 
+// D060 / D100: one countdown prompt, used three ways. The highlighted choice is taken after
+// 20 s; a turn moves it and restarts the countdown; click takes it; Back is the safe way out.
+//   Storage mode:            Yes (default) clear the screen and store / No back
+//   Restore all defaults?    after "Yes, lock the box": Yes restore, then lock / No lock as is /
+//                            Cancel (default) do not lock
+//   Settings > Restore all defaults: Yes restore / No (default) back
+uint8_t prompt_opts() { return prompt_kind == PK_LOCK ? 3 : 2; }
+void open_prompt(uint8_t kind) {
+  prompt_kind = kind;
+  storage_open = true;
+  storage_sel = kind == PK_STORAGE ? 0 : kind == PK_LOCK ? 2 : 1;
+  storage_until = millis() + STORAGE_COUNTDOWN_MS;
+  storage_shown_s = STORAGE_COUNTDOWN_MS / 1000;
+  dirty = true;
+}
+
 void render_storage(GFXcanvas1& c) {
   draw::clear(c);
-  draw::title(c, "Storage mode");
-  const char* const L[] = {"E-ink displays can be affected by", "burn-in. When storing for months, it",
-                           "is best to store with a clear screen.", "", "Clear the screen for storage?"};
+  static const char* const STORE[] = {"E-ink displays can be affected by", "burn-in. When storing for months, it",
+                                      "is best to store with a clear screen.", "", "Clear the screen for storage?"};
+  static const char* const LOCK[] = {"Yes: every setting back to its default,", "then lock the box.",
+                                     "No: lock the box, keep the settings.", "Cancel: do not lock."};
+  static const char* const RESTORE[] = {"Every setting goes back to its default.", "Unlock codes, dial direction, time zone",
+                                        "and clock layout stay as they are.", "Coin and card histories are cleared."};
+  const char* const* L = prompt_kind == PK_STORAGE ? STORE : prompt_kind == PK_LOCK ? LOCK : RESTORE;
+  const int nl = prompt_kind == PK_STORAGE ? 5 : 4;
+  draw::title(c, prompt_kind == PK_STORAGE ? "Storage mode" : "Restore all defaults?");
   int16_t y = 76;
-  for (const char* l : L) { if (*l) draw::text_at(c, l, 12, y, draw::FONT_TINY); y += *l ? 22 : 10; }
-  draw::button(c, "Yes", 60, 188, 120, 44, storage_sel == 0);
-  draw::button(c, "No", 220, 188, 120, 44, storage_sel == 1);
+  for (int i = 0; i < nl; i++) { if (*L[i]) draw::text_at(c, L[i], 12, y, draw::FONT_TINY); y += *L[i] ? 22 : 10; }
+  static const char* const NAMES[3] = {"Yes", "No", "Cancel"};
+  if (prompt_opts() == 3) {
+    for (int i = 0; i < 3; i++) draw::button(c, NAMES[i], 16 + i * 128, 188, 112, 44, storage_sel == i);
+  } else {
+    draw::button(c, "Yes", 60, 188, 120, 44, storage_sel == 0);
+    draw::button(c, "No", 220, 188, 120, 44, storage_sel == 1);
+  }
   c.drawFastHLine(0, draw::MENU_FOOTER_Y, c.width(), draw::BLACK);
   char f[40];
-  snprintf(f, sizeof f, "%s in %u s", storage_sel == 0 ? "Yes" : "No", (unsigned)storage_shown_s);
+  snprintf(f, sizeof f, "%s in %u s", NAMES[storage_sel], (unsigned)storage_shown_s);
   draw::text_centered(c, f, c.height() - 10, draw::FONT_SMALL);
 }
 
-// D060 as changed 2026-12-24 (Alec): No goes back to the Settings menu, nothing stored.
-void storage_choose() {
-  storage_open = false;
-  if (storage_sel == 0) enter_storage();
-  else dirty = true;
+// Enter locked mode, after the prompt (D035, T044; D100 clears the coin and card histories).
+void do_lock() {
+  unlock::relock();
+  rng_clear_histories();
+  settings_save();
+  Serial.println("[ui] entered locked mode: begin page, power off");
+  home_sel = 0;
+  set_sel = 0;
+  enter_standby();  // T044: the begin page, alarm off; now switch the SHIM off and wrap
 }
 
-// Turn: Yes / No (and the countdown starts again); click: take it; Back: cancel.
+void storage_choose() {
+  storage_open = false;
+  dirty = true;
+  const uint8_t k = storage_sel;
+  switch (prompt_kind) {
+    case PK_STORAGE: if (k == 0) enter_storage(); break;  // No: back to Settings (D067)
+    case PK_LOCK:
+      if (k == 2) break;  // Cancel: not locked
+      if (k == 0) { restore_defaults(); rng_clear_histories(); }
+      do_lock();
+      break;
+    case PK_RESTORE:
+      if (k == 0) { restore_defaults(); rng_clear_histories(); settings_save(); Serial.println("[ui] all defaults restored"); }
+      break;
+  }
+}
+
 bool storage_event(Event e) {
   if (!storage_open) return false;
-  if (e == Event::TurnCW || e == Event::TurnCCW) {
-    storage_sel = e == Event::TurnCW ? 1 : 0;  // D039: CW = right
+  if (e == Event::TurnCW || e == Event::TurnCCW) {  // D039: CW = right
+    if (e == Event::TurnCW && storage_sel + 1 < prompt_opts()) storage_sel++;
+    if (e == Event::TurnCCW && storage_sel > 0) storage_sel--;
     storage_until = millis() + STORAGE_COUNTDOWN_MS;
   } else if (e == Event::Click) { storage_choose(); return true; }
   else if (e == Event::Back) storage_open = false;
@@ -706,11 +752,9 @@ void handle(Event e) {
         else if (item == SET_BATTERY) { open_mode(ModeId::Battery); return; }  // T026
         else if (item == SET_DEMOS) { open_mode(ModeId::Demo); return; }      // T025, T028
         else if (item == SET_RELOCK) { relock_open = true; relock_sel = 0; }
+        else if (item == SET_RESTORE) open_prompt(PK_RESTORE);
         else if (item == SET_STORAGE) {
-          storage_open = true;
-          storage_sel = 0;
-          storage_until = millis() + STORAGE_COUNTDOWN_MS;
-          storage_shown_s = STORAGE_COUNTDOWN_MS / 1000;
+          open_prompt(PK_STORAGE);
         }
         else if (item == SET_ABOUT) { unlock_return = Screen::Settings; open_mode(ModeId::About); return; }
         dirty = true;
@@ -786,6 +830,7 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_BATTERY], 44, "%cBattery test", draw::DEV);
       snprintf(lines[SET_DEMOS], 44, "%cDemos", draw::DEV);
       snprintf(lines[SET_STORAGE], 44, "Storage mode");
+      snprintf(lines[SET_RESTORE], 44, "Restore all defaults");
       snprintf(lines[SET_ABOUT], 44, "About");
       uint8_t rows[SET_COUNT], n = settings_rows(rows);
       if (set_sel >= n) set_sel = n - 1;

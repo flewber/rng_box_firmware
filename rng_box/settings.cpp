@@ -83,42 +83,96 @@ void sanitize(Settings& s) {
   if (s.coin_anim_off > 1) s.coin_anim_off = 0;
   if (s.card_count_off > 1) s.card_count_off = 0;
   if (s.card_history > 1) s.card_history = 0;
+  if (s.maze_px != 0 && s.maze_px != 2 && s.maze_px != 4 && s.maze_px != 8 && s.maze_px != 16) s.maze_px = 0;
   if (s.default_action == DefaultAction::Sim && (s.action_slot >= 8 || s.action_slot == 6)) s.default_action = DefaultAction::Coin;  // anim::COUNT
   if (s.standby_after >= STANDBY_AFTER_COUNT) s.standby_after = 0;
   if (s.standby_full >= STANDBY_FULL_COUNT) s.standby_full = 0;
   if (s.tz_label >= TZ_LABEL_COUNT) s.tz_label = 0;
   s.tz_zone = 0;  // unused since 0.9.61 (D050): the zone is the offset and DST pair
   if (s.fire_lightning < FIRE_LIGHTNING_MIN || s.fire_lightning > FIRE_LIGHTNING_MAX) s.fire_lightning = 0;
-  if (s.life_flip_idx >= sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0])
+  if (s.life_flip_idx >= LIFE_FLIP_COUNT)
     s.life_flip_idx = d.life_flip_idx;
 }
 }  // namespace
 
 Settings& settings() { return live; }
 
+// Shipped defaults. D100 (Alec, 2026-12-24) set most of them; the rest (marked "kept") are
+// the earlier defaults, waiting on Alec's confirmation (Q53). Settings > Restore all
+// defaults and Enter locked mode > Restore all defaults apply these too (restore_defaults).
 void settings_defaults(Settings& s) {
   memset(&s, 0, sizeof s);
-  s.default_action = DefaultAction::Coin;  // D027
+  // General
+  s.default_action = DefaultAction::Coin;  // kept (D027)
   s.action_slot = 0;
-  s.standby = StandbyStyle::Clock;     // D027
-  s.flip_anim = 1;
-  s.coin_style = COIN_LIST;
-  s.dice_count = 2;                    // D030
-  s.one_in_n = 100;                    // D006
-  s.utc_offset_min = -6 * 60;          // D027: US Central
-  s.us_dst = 1;                        // D027
-  s.tz_label = TZ_LABEL_STANDARD;      // D046: CST / CDT on the clock face
-  s.clock_24h = 0;                     // D027: 12 h
-  s.clock_display = 0;
-  s.life_cell_px = 4;                  // D016
-  s.life_timeout_idx = 3;              // 8 min, D017
-  s.life_regen_on_loop = 1;
+  s.action_always = 0;                 // kept: Action button page dependent (D026)
+  s.standby = StandbyStyle::Clock;     // kept (D027)
+  s.standby_after = 0;                 // kept: 2 min (D045)
+  s.standby_full = 0;                  // kept: 10 min (D052)
+  s.dial_reversed = 0;                 // kept: normal
+  // Clock (D100)
+  s.utc_offset_min = -6 * 60;          // kept: US Central with US DST (D027)
+  s.us_dst = 1;
+  s.tz_label = TZ_LABEL_BOTH;          // D100: "US Central (UTC-6)"
+  s.clock_24h = 0;                     // D100: 12 h
+  s.clock_display = 0;                 // D100: time
+  s.clock_battery = 0;                 // D100: no battery icon on the clock
+  // RNG (D100)
+  s.coin_style = COIN_TERMINAL;        // D100: the terminal face
+  s.coin_anim_off = 0;                 // D100: flip animation true
+  s.coin_count_off = 1;                // D100: show flip count false
+  s.coin_history = 0;                  // D100: show flip history false
+  s.coin_keep = 0;                     // D100: keep history between sessions false
+  s.dice_count = 2;                    // D100
+  s.flip_anim = 1;                     // D100: card flip animation true
+  s.card_deck = 0;                     // D100: fresh deck every draw
+  s.card_count_off = 1;                // D100 (read as "flip count false" for the card too)
+  s.card_history = 0;                  // D100 (read as "history false" for the card too)
+  s.one_in_n = 1000000;                // D100: 1 in a million
+  // Game of Life (D100)
+  s.life_cell_px = 4;
+  s.life_timeout_idx = 3;              // 8 min
+  s.life_regen_on_loop = 1;            // new run at end true
   s.life_always_count = 0;
   s.life_end_stats = 0;
-  s.life_dead_edges = 0;               // borders loop, as before 0.6.0
-  s.life_flip_idx = 0;                 // off
+  s.life_dead_edges = 1;               // loop borders false
+  s.life_flip_idx = 0;                 // random flips off
+  // Simulations (D100): 4 px, loop borders false, flips off, standby after 8 min (code 0)
+  for (int i = 0; i < 3; i++) { s.sim_cell_px[i] = 4; s.sim_dead_edges[i] = 1; s.sim_flip_idx[i] = 0; }
+  s.maze_px = 4;
+  s.fire_loop = 0;                     // induce loop fire false
+  s.fire_firewall = 0;                 // firewall false
+  s.fire_lightning = 0;                // every 32 gens
+  s.ticker_speed = 0;                  // every update
+  s.ticker_len = 0;                    // 128 gens
+  s.ticker_mult = 2;                   // 1.25x
+  s.ticker_candles = 0;                // off
+  s.ticker_ma = 2;                     // 16 gens
+  // Access
   s.unlocked_mask = 0;                 // locked demo mode (T018, D035)
   s.developer = 0;                     // D031
+}
+
+// D100: every setting back to its default, keeping what is not a preference: the unlock
+// state, developer mode, the intro flag, the dial direction (wiring), the time zone (the
+// clock would jump) and the clock digit layouts (Alec's panel tuning). Kept history is
+// cleared. Q53 asks Alec to confirm the kept list.
+void restore_defaults() {
+  const Settings old = live;
+  settings_defaults(live);
+  live.unlocked_mask = old.unlocked_mask;
+  live.developer = old.developer;
+  live.welcome_seen = old.welcome_seen;
+  live.dial_reversed = old.dial_reversed;
+  live.utc_offset_min = old.utc_offset_min;
+  live.us_dst = old.us_dst;
+  live.clock_layout_set = old.clock_layout_set; live.clock_h = old.clock_h; live.clock_w = old.clock_w;
+  live.clock_gap = old.clock_gap; live.clock_cgap = old.clock_cgap; live.clock_edge = old.clock_edge;
+  live.clock24_set = old.clock24_set; live.clock24_h = old.clock24_h; live.clock24_w = old.clock24_w;
+  live.clock24_gap = old.clock24_gap; live.clock24_cgap = old.clock24_cgap; live.clock24_edge = old.clock24_edge;
+  live.ampm_set = old.ampm_set; live.ampm_h = old.ampm_h; live.ampm_w = old.ampm_w; live.ampm_x = old.ampm_x;
+  live.ampm_y = old.ampm_y; live.ampm_sp = old.ampm_sp; live.ampm_mw = old.ampm_mw;
+  settings_save();
 }
 
 void settings_load() {

@@ -47,7 +47,7 @@ struct Settings {
   uint8_t unlocked_mask;
   // Life, 0.6.0: taken from reserved, so 0 must mean the old behaviour (no version bump)
   uint8_t life_dead_edges;    // 0 = borders loop round (torus, default); 1 = cells past the edge are dead
-  uint8_t life_flip_idx;      // index into LIFE_FLIP_PER100; 0 = off
+  uint8_t life_flip_idx;      // index into LIFE_FLIP_PER128 (D098); 0 = off
   uint8_t dial_reversed;      // 0.6.1: 1 = swap the dial's turn direction (0 = as measured)
   uint8_t action_always;      // 0.8.0 (D026): 0 = mode dependent (default), 1 = always the default action
   uint8_t coin_style;         // 0.9.8: CoinStyle; 0 = linked list (the default)
@@ -94,7 +94,7 @@ struct Settings {
   uint8_t sim_timeout[6];     // Standby after: index into LIFE_TIMEOUT_MIN is (code + 3) % 9; 0 = 8 min
   uint8_t sim_cell_px[3];     // rule simulations (Day and Night, Seeds, Maze rule): 2, 4, 8, 16; 0 = its default
   uint8_t sim_dead_edges[3];  // 1 = cells past the edge are dead (0: borders loop round)
-  uint8_t sim_flip_idx[3];    // index into LIFE_FLIP_PER100; 0 = off
+  uint8_t sim_flip_idx[3];    // index into LIFE_FLIP_PER128 (D098); 0 = off
   uint8_t sim_timeout_xmas;   // 0.9.74 (D071): Standby after for Merry Christmas (anim 6), coded as sim_timeout
   // 0.9.76 (D074): Stock ticker (anim 7). 0 = default for each.
   uint8_t ticker_speed;       // index into TICKER_STEP_MS; 0 = as fast as the panel goes
@@ -107,6 +107,7 @@ struct Settings {
   uint8_t coin_anim_off;      // 0.9.85 (D085): 1 = no coin flip animation (0: animated, the default)
   uint8_t card_count_off;     // 0.9.86 (D086): 1 = hide the draw count on Pick a card (0: shown)
   uint8_t card_history;       // 0.9.86 (D086): 1 = show the card history beside the card
+  uint8_t maze_px;            // 0.9.98 (D099): Generate maze and solve cell size 2, 4, 8, 16; 0 = 4
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its
@@ -130,8 +131,12 @@ inline uint16_t fire_lightning_gens(int8_t n) {
 }
 
 constexpr uint16_t LIFE_TIMEOUT_MIN[] = {1, 2, 4, 8, 16, 32, 60, 120, 240};  // D017
-// Random cell flips, in flips per 100 generations: off, 1/100 gens, 1/10, 1/gen, 3/gen, 10/gen
-constexpr uint16_t LIFE_FLIP_PER100[] = {0, 1, 10, 100, 300, 1000};
+// Random cell flips (D098, powers of 2), in flips per 128 generations: off, 1 per 128 gens,
+// 1/64, 1/32, 1/16, 1/8, 1/4, 1/2, 1 per gen, 2, 4, 8, 16 per gen.
+constexpr uint16_t LIFE_FLIP_PER128[] = {0, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048};
+constexpr const char* LIFE_FLIP_NAMES[] = {"off", "1 per 128 gens", "1 per 64 gens", "1 per 32 gens",
+                                           "1 per 16 gens", "1 per 8 gens", "1 per 4 gens", "1 per 2 gens",
+                                           "1 per gen", "2 per gen", "4 per gen", "8 per gen", "16 per gen"};
 constexpr uint8_t LIFE_TIMEOUT_COUNT = sizeof LIFE_TIMEOUT_MIN / sizeof LIFE_TIMEOUT_MIN[0];
 // D074 Stock ticker: time between generations (0 = every panel update), history lengths.
 constexpr uint32_t TICKER_STEP_MS[] = {0, 1000, 2000, 5000, 10000, 30000, 60000};
@@ -150,7 +155,8 @@ constexpr uint8_t TICKER_CANDLE[] = {0, 4, 8, 16};  // D078: powers of 2
 constexpr uint8_t TICKER_CANDLE_COUNT = sizeof TICKER_CANDLE;
 constexpr uint8_t TICKER_MA[] = {0, 8, 16, 32, 64};  // D078: powers of 2
 constexpr uint8_t TICKER_MA_COUNT = sizeof TICKER_MA;
-constexpr uint8_t LIFE_FLIP_COUNT = sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0];
+constexpr uint8_t LIFE_FLIP_COUNT = sizeof LIFE_FLIP_PER128 / sizeof LIFE_FLIP_PER128[0];
+static_assert(sizeof LIFE_FLIP_NAMES / sizeof LIFE_FLIP_NAMES[0] == LIFE_FLIP_COUNT, "");
 // D066: a simulation's Standby after, stored shifted so 0 = 8 min (index 3).
 inline uint8_t sim_timeout_idx(uint8_t code) { return (code + 3) % LIFE_TIMEOUT_COUNT; }
 inline uint8_t sim_timeout_code(uint8_t idx) { return (idx + LIFE_TIMEOUT_COUNT - 3) % LIFE_TIMEOUT_COUNT; }
@@ -160,3 +166,4 @@ inline uint32_t standby_after_ms() { return standby_after_min(settings().standby
 void settings_load();
 bool settings_save();        // writes flash only if the stored bytes differ
 void settings_defaults(Settings& s);
+void restore_defaults();     // D100: defaults, keeping unlocks, dial, time zone, clock layouts

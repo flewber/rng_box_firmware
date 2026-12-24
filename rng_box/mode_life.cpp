@@ -49,8 +49,7 @@ const char* const INFO_TEXT =
     "flips (a setting) flip cells picked by the TRNG; then a run never ends.\n\n"
     "Rule code: B3/S23 (B: born with, S: survives with).";
 
-const char* const FLIP_NAMES[] = {"off", "1 per 100 gens", "1 per 10 gens", "1 per gen", "3 per gen", "10 per gen"};
-static_assert(sizeof FLIP_NAMES / sizeof FLIP_NAMES[0] == sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0], "");
+const char* const* const FLIP_NAMES = LIFE_FLIP_NAMES;  // D098
 
 Geom life_geom(int px) { return geom_for(px, !settings().life_dead_edges); }
 
@@ -254,11 +253,11 @@ class LifeMode : public Mode {
   // Settings > Random flips: an accumulator in flips per 100 generations, so slow rates
   // are exact over time. Each flip is one cell picked uniformly by the TRNG.
   void random_flips() {
-    const uint16_t per100 = LIFE_FLIP_PER100[settings().life_flip_idx];
-    if (!per100) { flip_acc_ = 0; return; }
-    flip_acc_ += per100;
-    while (flip_acc_ >= 100) {
-      flip_acc_ -= 100;
+    const uint16_t per128 = LIFE_FLIP_PER128[settings().life_flip_idx];  // D098
+    if (!per128) { flip_acc_ = 0; return; }
+    flip_acc_ += per128;
+    while (flip_acc_ >= 128) {
+      flip_acc_ -= 128;
       flip(g_cur, (int)trng_uniform(geom_.w), (int)trng_uniform(geom_.h));
       if (!flips_++) Serial.printf("[life] first random flip at gen %lu: end detection off for this run\n", (unsigned long)gen_);
     }
@@ -402,7 +401,7 @@ class LifeMode : public Mode {
   }
 
   static constexpr uint8_t N_TIMEOUT = sizeof LIFE_TIMEOUT_MIN / sizeof LIFE_TIMEOUT_MIN[0];
-  static constexpr uint8_t N_FLIPS = sizeof LIFE_FLIP_PER100 / sizeof LIFE_FLIP_PER100[0];
+  static constexpr uint8_t N_FLIPS = LIFE_FLIP_COUNT;
 
   int popup_count() const {
     return sel_ == L_SIZE ? 5 : sel_ == L_TIMEOUT ? N_TIMEOUT : sel_ == L_FLIPS ? N_FLIPS : 16;
@@ -461,7 +460,7 @@ class LifeMode : public Mode {
     const char* items[L_COUNT_ITEMS];
     for (uint8_t i = 0; i < L_COUNT_ITEMS; i++) items[i] = lines[i];
     if (sel_ >= life_items()) sel_ = 0;
-    draw::menu_page(c, "Life settings", items, life_items(), sel_, editing_ ? nullptr : msg_);
+    draw::menu_page(c, "Game of Life settings", items, life_items(), sel_, editing_ ? nullptr : msg_);
     if (editing_) render_popup(c);
   }
 
