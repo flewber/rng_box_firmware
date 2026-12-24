@@ -313,7 +313,7 @@ class RngMode : public Mode {
 
   void coin_plan(uint32_t prev) {
     (void)prev;
-    coin_n_ = settings().flip_anim ? COIN_FRAMES : 1;
+    coin_n_ = settings().coin_anim_off ? 1 : COIN_FRAMES;  // D085: Coin flip settings > Flip animation
     frame_ = 0;
     rendered_ = false;
   }
@@ -531,7 +531,7 @@ class RngMode : public Mode {
     return false;  // click without the gear, or Action: flip; Back: the menu
   }
   // ---- Coin flip (D061): settings page, flip count and history lines ----
-  static constexpr uint8_t CR_FACE = 0, CR_COUNT = 1, CR_HIST = 2, CR_KEEP = 3, CR_ROWS = 4;
+  static constexpr uint8_t CR_FACE = 0, CR_ANIM = 1, CR_COUNT = 2, CR_HIST = 3, CR_KEEP = 4, CR_ROWS = 5;
   static constexpr int16_t COUNT_MAX_W = 130;  // left of the coin even when it is raised
   bool coin_two_lines() const { return !settings().coin_count_off && settings().coin_history; }
   void render_coin_lines(GFXcanvas1& c) const {
@@ -576,10 +576,11 @@ class RngMode : public Mode {
     const Settings& s = settings();
     static char rows[CR_ROWS][44];
     snprintf(rows[CR_FACE], 44, "Coin face: %s", COIN_STYLE_NAMES[s.coin_style]);
+    snprintf(rows[CR_ANIM], 44, "Flip animation: %s", s.coin_anim_off ? "false" : "true");
     snprintf(rows[CR_COUNT], 44, "Show flip count: %s", s.coin_count_off ? "false" : "true");
     snprintf(rows[CR_HIST], 44, "Show flip history: %s", s.coin_history ? "true" : "false");
     snprintf(rows[CR_KEEP], 44, "Keep history between sessions: %s", s.coin_keep ? "true" : "false");
-    const char* items[CR_ROWS] = {rows[0], rows[1], rows[2], rows[3]};
+    const char* items[CR_ROWS] = {rows[0], rows[1], rows[2], rows[3], rows[4]};
     draw::menu_page(c, "Coin flip settings", items, CR_ROWS, coin_row_);
     if (pop_open_) {
       const char* names[COIN_STYLE_COUNT];
@@ -603,6 +604,7 @@ class RngMode : public Mode {
     else if (e == Event::TurnCCW && coin_row_ > 0) coin_row_--;
     else if (e == Event::Click) {
       if (coin_row_ == CR_FACE) { pop_open_ = true; pop_sel_ = pop_current(); }
+      else if (coin_row_ == CR_ANIM) s.coin_anim_off ^= 1;
       else if (coin_row_ == CR_COUNT) s.coin_count_off ^= 1;
       else if (coin_row_ == CR_HIST) s.coin_history ^= 1;
       else s.coin_keep ^= 1;
@@ -625,14 +627,17 @@ class RngMode : public Mode {
   void fresh_deck() { used_ = 0; left_ = 52; }
   bool card_event(Event e) {
     Settings& s = settings();
-    if (card_page_) {  // settings page: one row, click toggles, Back returns
-      if (e == Event::Click) { s.card_deck ^= 1; fresh_deck(); facedown_ = s.card_deck; frame_ = FLIP_FRAMES - 1; }
+    if (card_page_) {  // settings page: turn picks the row, click toggles, Back returns
+      if (e == Event::TurnCW) card_row_ = 1;
+      else if (e == Event::TurnCCW) card_row_ = 0;
+      else if (e == Event::Click && card_row_ == 0) { s.card_deck ^= 1; fresh_deck(); facedown_ = s.card_deck; frame_ = FLIP_FRAMES - 1; }
+      else if (e == Event::Click) s.flip_anim ^= 1;
       else if (e == Event::Back) { card_page_ = false; settings_save(); }
-      else if (e != Event::TurnCW && e != Event::TurnCCW && e != Event::Action) return false;
+      else if (e != Event::Action) return false;
       return true;
     }
     if (e == Event::TurnCW || e == Event::TurnCCW) { gear_until_ = millis() + GEAR_MS; if (!gear_until_) gear_until_ = 1; return true; }
-    if (e == Event::Click && gear_until_) { card_page_ = true; gear_until_ = 0; return true; }
+    if (e == Event::Click && gear_until_) { card_page_ = true; card_row_ = 0; gear_until_ = 0; frame_ = FLIP_FRAMES - 1; return true; }
     if (e == Event::Click && s.card_deck) {  // a fresh deck, face down until Action draws
       fresh_deck();
       facedown_ = true;
@@ -642,11 +647,13 @@ class RngMode : public Mode {
     }
     return false;  // Action (and Click with a fresh deck every draw): draw; Back: the menu
   }
+  uint8_t card_row_ = 0;  // 0 Fresh deck, 1 Flip animation (D085)
   void render_card_page(GFXcanvas1& c) {
-    static char row[40];
-    snprintf(row, sizeof row, "Fresh deck: %s", settings().card_deck ? "on stick click" : "every draw");
-    const char* items[1] = {row};
-    draw::menu_page(c, "Pick a card settings", items, 1, 0);
+    static char rows[2][40];
+    snprintf(rows[0], 40, "Fresh deck: %s", settings().card_deck ? "on stick click" : "every draw");
+    snprintf(rows[1], 40, "Flip animation: %s", settings().flip_anim ? "true" : "false");
+    const char* items[2] = {rows[0], rows[1]};
+    draw::menu_page(c, "Pick a card settings", items, 2, card_row_);
   }
   // Deck mode: cards left (above the draw count) and the click hint, beside the card.
   void render_card_page_extras(GFXcanvas1& c) const {

@@ -64,7 +64,7 @@ enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_STAN
                               SET_ABOUT, SET_DEVELOPER, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_RELOCK, SET_COUNT };
 uint8_t settings_rows(uint8_t* rows) {
   uint8_t n = 0;
-  for (uint8_t i = SET_ACTION; i <= SET_FLIP_ANIM; i++) rows[n++] = i;
+  for (uint8_t i = SET_ACTION; i < SET_FLIP_ANIM; i++) rows[n++] = i;  // D085: flip animations moved to the coin and card pages
   if (!unlock::full()) rows[n++] = SET_UNLOCK;
   rows[n++] = SET_STORAGE;
   rows[n++] = SET_ABOUT;

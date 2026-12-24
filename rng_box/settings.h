@@ -30,7 +30,7 @@ struct Settings {
   DefaultAction default_action;
   uint8_t action_slot;           // 0..15, for DefaultAction::LifeLoadSlot; anim index for DefaultAction::Sim
   StandbyStyle standby;
-  uint8_t flip_anim;          // card and coin flip animations (T008; 0.9.0 adds the coins)
+  uint8_t flip_anim;          // card flip animation (T008); 0.9.85 (D085): the card's only, set in Pick a card settings
   uint32_t one_in_n;          // 1..999,999,999, default 100 (T008)
   // Clock (D007, T010)
   int16_t utc_offset_min;     // default US Central (D027)
@@ -104,6 +104,7 @@ struct Settings {
   uint8_t ticker_candles;     // 0.9.78 (D076): index into TICKER_CANDLE; 0 = a line
   uint8_t ticker_ma;          // 0.9.78 (D076): index into TICKER_MA; 0 = no moving average
   uint8_t card_deck;          // 0.9.84 (D084): Pick a card fresh deck: 0 = every draw, 1 = on stick click
+  uint8_t coin_anim_off;      // 0.9.85 (D085): 1 = no coin flip animation (0: animated, the default)
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its
