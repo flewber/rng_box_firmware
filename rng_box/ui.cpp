@@ -219,6 +219,29 @@ void enter_storage() {
   sleep_now(false);
 }
 
+// T040: the battery is empty. A page that says so (instead of a clock frozen at a wrong
+// time when the SHIM finally cuts out), full refresh, alarm off, power off. Every button
+// wake checks again (power_battery_empty), so after a charge the box wakes as usual.
+void render_empty(GFXcanvas1& c) {
+  draw::clear(c);
+  const int16_t w = 120, h = 60, x = (c.width() - w) / 2 - 4, y = 40;
+  for (int16_t i = 0; i < 4; i++) c.drawRect(x + i, y + i, w - 2 * i, h - 2 * i, draw::BLACK);
+  c.fillRect(x + w, y + h / 2 - 12, 8, 24, draw::BLACK);  // terminal nub
+  draw::text_centered(c, "Battery empty", 170, draw::FONT_BIG);
+  draw::text_centered(c, "Charge over USB,", 220, draw::FONT_SMALL);
+  draw::text_centered(c, "then press any button", 250, draw::FONT_SMALL);
+}
+
+void enter_empty() {
+  render_empty(display_canvas());
+  display_present(Refresh::Full);
+  pending_hint = Refresh::Auto;
+  panel_tag = make_tag(PanelKind::None, TagBattery{false, -1, false}, 0);  // next update: full
+  screen = Screen::Home;
+  home_sel = 0;
+  sleep_now(false);
+}
+
 // ---------- navigation ----------
 
 void go(Screen s) {
@@ -682,6 +705,12 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
     open_mode(ModeId::Battery);
     return;
   }
+  // T040: empty battery wins over the minute tick and any button.
+  if (power_battery_empty()) {
+    Serial.printf("[ui] battery empty (VSYS under %u mV): empty page, alarm off\n", (unsigned)EMPTY_VSYS_MV);
+    enter_empty();
+    return;
+  }
   if (w == WakeSource::Alarm) {
     minute_tick();
     return;  // still powered: standby phase continues in ui_loop
@@ -707,6 +736,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //               first-use welcome armed (D054)
 //   W           0.9.54 watchdog test: hang with interrupts off; the chip must reboot within 8 s
 //   T<unix>     0.9.61: set the RTC to this Unix time (UTC), e.g. from a synced laptop clock
+//   E           T040: show the battery empty page (preview only: stays awake, next input redraws)
 // All of them work only with developer mode on (D031); otherwise input is read and dropped.
 static Event serial_debug() {
   if (!settings().developer) {
@@ -750,6 +780,11 @@ static Event serial_debug() {
         Serial.printf("[grey] partial on top %lu ms\n", (unsigned long)(millis() - t0));
         break;
       }
+      case 'E':
+        render_empty(display_canvas());
+        display_present(Refresh::Full);
+        Serial.println("[ui] bench: battery empty page shown (preview)");
+        break;
       case 'U':
         settings().unlocked_mask = 0;
         settings().welcome_seen = 0;  // D054: the next input shows the first-use welcome

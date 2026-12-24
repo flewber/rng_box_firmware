@@ -86,6 +86,15 @@ BatteryLevel power_battery_level(bool fresh) {
   return cached;
 }
 
+bool power_battery_empty() {
+  if (power_usb_present()) return false;  // VSYS is the USB voltage
+  for (int i = 0; i < 3; i++) {
+    if (i) delay(20);
+    if (power_vsys_volts() * 1000.0f >= EMPTY_VSYS_MV) return false;
+  }
+  return true;
+}
+
 bool power_battery_low() {
   return false;  // T011: voltage-to-% table for the 5200 mAh pack (D011), true below 15%
 }
