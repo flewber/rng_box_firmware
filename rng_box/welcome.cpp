@@ -85,7 +85,7 @@ void draw_overview(GFXcanvas1& c) {
       "Every random result on this box",
       "comes from the true random",
       "number generator in its chip,",
-      "which turns electrical noise",
+      "which turns physical entropy",
       "into bits.",
       "",
       "No pseudo-random algorithm.",
