@@ -45,7 +45,7 @@ void draw_controls(GFXcanvas1& c) {
 
   c.drawFastHLine(0, 266, W, draw::BLACK);
   c.drawFastHLine(0, 267, W, draw::BLACK);
-  text_mid(c, "Click the dial to continue", W / 2, 292, draw::FONT_SMALL);
+  text_mid(c, "Click the stick to continue", W / 2, 292, draw::FONT_SMALL);
 }
 // T044: what the panel shows while the box sits wrapped, the SHIM switched off: the
 // emblem small, and the one thing to do.
@@ -92,6 +92,6 @@ void draw_overview(GFXcanvas1& c) {
   for (const char* l : LINES) { if (*l) draw::text_at(c, l, X, y, draw::FONT_SMALL); y += *l ? 24 : 8; }
   c.drawFastHLine(0, 266, c.width(), draw::BLACK);
   c.drawFastHLine(0, 267, c.width(), draw::BLACK);
-  text_mid(c, "Click the dial for the menu", c.width() / 2, 292, draw::FONT_SMALL);
+  text_mid(c, "Click the stick for the menu", c.width() / 2, 292, draw::FONT_SMALL);
 }
 }  // namespace welcome
