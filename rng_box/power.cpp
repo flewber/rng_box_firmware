@@ -68,10 +68,18 @@ int power_pct_from_mv(uint16_t vbat_mv, uint16_t vsys_mv, bool usb) {
   return lookup(vsys_mv, false);
 }
 
+static bool sink_load = false;
+static bool level_have = false;
+
+void power_set_sink_load(bool on) {
+  sink_load = on;
+  level_have = false;  // the next read sees the new load
+}
+
 BatteryLevel power_battery_level(bool fresh) {
   static BatteryLevel cached{-1, false};
   static uint32_t at = 0;
-  static bool have = false;
+  bool& have = level_have;
   if (have && !fresh && millis() - at < 5000) return cached;
   bool usb = power_usb_present();
   uint16_t vsys = (uint16_t)lroundf(power_vsys_volts() * 1000.0f);
@@ -80,7 +88,9 @@ BatteryLevel power_battery_level(bool fresh) {
   if (!usb || vbat < NO_DIVIDER_MV) full = false;
   else if (vbat >= FULL_ON_MV) full = true;
   else if (vbat < FULL_OFF_MV) full = false;
-  cached = {(int8_t)power_pct_from_mv(vbat, vsys, usb), usb, full};
+  const uint16_t vb = vbat + (sink_load && vbat >= NO_DIVIDER_MV ? SINK_SAG_VBAT_MV : 0);
+  const uint16_t vs = vsys + (sink_load ? SINK_SAG_VSYS_MV : 0);
+  cached = {(int8_t)power_pct_from_mv(vb, vs, usb), usb, full};
   at = millis();
   have = true;
   return cached;

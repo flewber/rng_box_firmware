@@ -230,6 +230,7 @@ void render_empty(GFXcanvas1& c) {
   draw::text_centered(c, "Battery empty", 170, draw::FONT_BIG);
   draw::text_centered(c, "Charge over USB,", 220, draw::FONT_SMALL);
   draw::text_centered(c, "then press any button", 250, draw::FONT_SMALL);
+  if (cfg::EMPTY_TEST_BUILD) draw::text_centered(c, "TEST BUILD: empty below 4.20 V", 290, draw::FONT_TINY);
 }
 
 void enter_empty() {

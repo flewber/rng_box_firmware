@@ -2,6 +2,7 @@
 // source or HOLD pulls the latch GATE low. Drive HOLD high first thing at boot.
 #pragma once
 #include <Arduino.h>
+#include "config.h"
 
 void power_hold();          // first call in setup(): keeps the 3.3 V rail on
 uint32_t power_hold_us();   // microseconds from reset to power_hold() (latch test)
@@ -14,7 +15,7 @@ bool power_battery_low();   // battery icon below 15% (D006). T011 stub: always 
 // the T026 table (the 5% row is 3347 mV); the box ran on idle draw to ~2.55 V there, so it
 // still draws the page reliably, and the ~130 uA off current then takes about two months to
 // reach the SHIM's 2.8 V cutoff (estimate).
-constexpr uint16_t EMPTY_VSYS_MV = 3300;
+constexpr uint16_t EMPTY_VSYS_MV = cfg::EMPTY_TEST_BUILD ? 4200 : 3300;
 bool power_battery_empty();
 
 // Battery charge estimate (T011, D032). The table comes from the T026 discharge to the
@@ -32,7 +33,13 @@ int power_pct_from_mv(uint16_t vbat_mv, uint16_t vsys_mv, bool usb);
 constexpr uint16_t FULL_ON_MV = 4100, FULL_OFF_MV = 4080;
 struct BatteryLevel { int8_t pct; bool usb; bool full; };
 // Read at most every 5 s, cached between; fresh = read now (USB just came or went).
+// While the battery test's power sink is on, the pack sags (2026-12-24 log: VSYS 4.13 V at
+// rest, 4.00 V loaded), so the level adds the T026 sag back before the table lookup, as the
+// battery test page does; otherwise every menu read ~20% low during and just after a test.
 BatteryLevel power_battery_level(bool fresh = false);
+constexpr uint16_t SINK_SAG_VSYS_MV = 145, SINK_SAG_VBAT_MV = 110;  // T026, 2026-12-16
+// The battery test calls this when it switches the power sink; drops the cached level.
+void power_set_sink_load(bool on);
 
 // Releases HOLD. On battery with the latch fitted the rail drops within ~2 to 3 s and
 // this never returns. It returns if the board is still powered: USB with

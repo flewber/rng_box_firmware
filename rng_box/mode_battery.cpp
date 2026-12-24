@@ -157,6 +157,10 @@ class BatteryMode : public Mode {
     last_check_ = now;
     vsys_ = adc_mv(cfg::PIN_VSYS_ADC, 3.0f);
     vbat_ = adc_mv(PIN_VBAT_ADC, VBAT_SCALE);
+    // Whether this reading was taken under load. set_load() below may switch the sink on
+    // after the read; until 0.9.67 that first reading was flagged loaded and then corrected
+    // for a sag it never had (the page showed ~100% at ~82%, 2026-12-24).
+    read_loaded_ = g_battery_burn;
     State s = vsys_ >= CHARGE_MV ? CHARGING : DISCHARGING;
     uint8_t flags = open_flag_;
     bool due = now - last_sample_ >= SAMPLE_MS;
@@ -198,12 +202,12 @@ class BatteryMode : public Mode {
     auto line = [&](const char* s) { draw::text_at(c, s, 14, y, draw::FONT_MED); y += 38; };
     snprintf(b, sizeof b, "Vsys: %.3fV", vsys_ / 1000.0f);
     line(b);
-    snprintf(b, sizeof b, "Vbat: %.3fV", vbat_ / 1000.0f);
-    line(b);
+    // No Vbat line since 0.9.67: the GP27 divider was removed (T037), so GP27 floats (~1.47 V).
+    // The log keeps the column; the % below uses Vbat only if a divider reads.
     // Charge estimate (T011, D032). Under the power sink the pack sags by about 0.1 V
     // (T026: Vbat 94 to 125 mV, VSYS 132 to 160 mV), so add that back before the lookup.
-    bool load = g_battery_burn;
-    int pct = power_pct_from_mv(vbat_ + (load ? 110 : 0), vsys_ + (load ? 145 : 0),
+    bool load = read_loaded_;
+    int pct = power_pct_from_mv(vbat_ + (load ? SINK_SAG_VBAT_MV : 0), vsys_ + (load ? SINK_SAG_VSYS_MV : 0),
                                 state_ == CHARGING);
     if (pct < 0) snprintf(b, sizeof b, "Charge: unknown");
     else snprintf(b, sizeof b, "Charge: ~%d%%", pct);
@@ -252,6 +256,7 @@ class BatteryMode : public Mode {
     g_battery_burn = on;
     digitalWrite(PIN_LED, on ? HIGH : LOW);
     if (g_slot == Slot::Sink) digitalWrite(PIN_SINK, on ? HIGH : LOW);
+    power_set_sink_load(on && g_slot == Slot::Sink);
     Serial.printf("[bat] load %s%s\n", on ? "on" : "off", g_slot == Slot::Sink ? " (with power sink)" : "");
   }
 
@@ -262,7 +267,7 @@ class BatteryMode : public Mode {
     r.vbat_mv = vbat_;
     r.temp_c10 = (int16_t)lroundf(analogReadTemp() * 10.0f);
     r.state = state_ | (uint8_t)g_slot << 6;
-    r.flags = flags | (power_usb_present() ? F_VBUS : 0) | (g_battery_burn ? F_LOAD : 0);
+    r.flags = flags | (power_usb_present() ? F_VBUS : 0) | (read_loaded_ ? F_LOAD : 0);  // load during the reading
     r.up_min = (uint16_t)(millis() / 60000);
     if (fs()) {
       File f = LittleFS.open(LOG_PATH, "a");
@@ -285,6 +290,7 @@ class BatteryMode : public Mode {
   uint8_t low_count_ = 0, open_flag_ = F_OPEN;
   bool have_state_ = false, cut_ = false, confirm_ = false, full_next_ = true;
   uint16_t vsys_ = 0, vbat_ = 0;
+  bool read_loaded_ = false;
   uint32_t last_check_ = 0, last_sample_ = 0, state_since_ = 0, confirm_at_ = 0, log_count_ = 0;
 };
 
