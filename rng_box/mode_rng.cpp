@@ -625,7 +625,9 @@ class RngMode : public Mode {
   uint8_t coin_row_ = 0, hist_len_ = 0;
   uint64_t hist_ = 0;
 
-  // ---- Pick a card (D084): Fresh deck every draw, or on stick click ----
+  // ---- Pick a card (D084, D090): Fresh deck every draw, or on a stick hold ----
+  // D090: in deck mode the card page uses the stick hold itself (not Home).
+  bool takes_hold() const override { return id_ == ModeId::Card && settings().card_deck && !card_page_; }
   bool card_page_ = false, facedown_ = false;
   uint64_t used_ = 0;  // cards dealt from the current deck (bit = rank + 13 * suit)
   uint8_t left_ = 52;
@@ -646,21 +648,21 @@ class RngMode : public Mode {
     }
     if (e == Event::TurnCW || e == Event::TurnCCW) { gear_until_ = millis() + GEAR_MS; if (!gear_until_) gear_until_ = 1; return true; }
     if (e == Event::Click && gear_until_) { card_page_ = true; card_row_ = 0; gear_until_ = 0; frame_ = FLIP_FRAMES - 1; return true; }
-    if (e == Event::Click && s.card_deck) {  // a fresh deck, face down until Action draws
+    if (e == Event::Hold && s.card_deck) {  // D090: a stick hold is a fresh deck, face down until a draw
       fresh_deck();
       facedown_ = true;
       frame_ = FLIP_FRAMES - 1;  // no flip frames under the face-down card
       rendered_ = false;
       return true;
     }
-    return false;  // Action (and Click with a fresh deck every draw): draw; Back: the menu
+    return false;  // Action and Click: draw (D090: Click draws in deck mode too); Back: the menu
   }
   uint8_t card_row_ = 0;  // 0 Fresh deck, 1 Flip animation (D085), 2 draw count, 3 history (D086)
   static constexpr uint8_t CARD_ROWS = 4;
   void render_card_page(GFXcanvas1& c) {
     const Settings& s = settings();
     static char rows[CARD_ROWS][40];
-    snprintf(rows[0], 40, "Fresh deck: %s", s.card_deck ? "on stick click" : "every draw");
+    snprintf(rows[0], 40, "Fresh deck: %s", s.card_deck ? "on stick hold" : "every draw");
     snprintf(rows[1], 40, "Flip animation: %s", s.flip_anim ? "true" : "false");
     snprintf(rows[2], 40, "Show draw count: %s", s.card_count_off ? "false" : "true");
     snprintf(rows[3], 40, "Show card history: %s", s.card_history ? "true" : "false");
@@ -698,7 +700,7 @@ class RngMode : public Mode {
       draw::text_at(c, t, rx - (int16_t)bw / 2 - bx, y, draw::FONT_TINY);
     };
     // Right of the card, mid-height (the history is on the left only, D089).
-    mid("Click for", 150);
+    mid("Hold click for", 150);
     mid("fresh deck", 170);
   }
   void render_card_back(GFXcanvas1& c) {
