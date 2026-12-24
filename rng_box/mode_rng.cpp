@@ -699,9 +699,10 @@ class RngMode : public Mode {
       c.getTextBounds(t, 0, 0, &bx, &by, &bw, &bh);
       draw::text_at(c, t, rx - (int16_t)bw / 2 - bx, y, draw::FONT_TINY);
     };
-    // Right of the card, mid-height (the history is on the left only, D089).
-    mid("Hold click for", 150);
-    mid("fresh deck", 170);
+    // D091: bottom right, clear of the flip animation (whose near edge swings wider than
+    // the card at mid-height); the gear covers it while the gear shows.
+    mid("Hold click for", 266);
+    mid("fresh deck", 286);
   }
   void render_card_back(GFXcanvas1& c) {
     rendered_ = true;
