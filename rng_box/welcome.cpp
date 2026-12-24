@@ -1,4 +1,5 @@
 #include "welcome.h"
+#include <math.h>
 #include "draw.h"
 #include "panel_icons.h"
 
@@ -61,13 +62,18 @@ void draw_start(GFXcanvas1& c) {
   text_mid(c, "Click the", 170, 90, draw::FONT_MED);
   text_mid(c, "navigation stick", 170, 130, draw::FONT_MED);
   text_mid(c, "to begin", 170, 170, draw::FONT_MED);
-  // A thick arrow from under the text to the bottom-right corner.
-  const int16_t x0 = 250, y0 = 200, x1 = 380, y1 = 284;
-  for (int k = -3; k <= 3; k++) {
-    c.drawLine(x0 + k, y0, x1 - 16 + k, y1 - 11, draw::BLACK);
-    c.drawLine(x0, y0 + k, x1 - 16, y1 - 11 + k, draw::BLACK);
-  }
-  c.fillTriangle(x1, y1, x1 - 34, y1 - 6, x1 - 12, y1 - 32, draw::BLACK);
+  // D072: a thick arrow down to the stick, which sits below the screen at about x 316
+  // (Alec's photo, 2026-12-24; the controls page draws the dial there too).
+  const float x0 = 262, y0 = 192, x1 = 316, y1 = 292;
+  const float dx = x1 - x0, dy = y1 - y0, L = sqrtf(dx * dx + dy * dy), ux = dx / L, uy = dy / L;
+  const float hx = x1 - ux * 26, hy = y1 - uy * 26;  // base of the head
+  const float w = 3.5f;  // half the shaft width: a filled quad (no gaps along a slanted line)
+  const int16_t ax = (int16_t)(x0 - uy * w), ay = (int16_t)(y0 + ux * w), bx = (int16_t)(x0 + uy * w), by = (int16_t)(y0 - ux * w);
+  const int16_t cx = (int16_t)(hx - uy * w), cy = (int16_t)(hy + ux * w), ex = (int16_t)(hx + uy * w), ey = (int16_t)(hy - ux * w);
+  c.fillTriangle(ax, ay, bx, by, cx, cy, draw::BLACK);
+  c.fillTriangle(bx, by, cx, cy, ex, ey, draw::BLACK);
+  c.fillTriangle((int16_t)x1, (int16_t)y1, (int16_t)(hx - uy * 14), (int16_t)(hy + ux * 14),
+                 (int16_t)(hx + uy * 14), (int16_t)(hy - ux * 14), draw::BLACK);
 }
 
 // T044: the last intro page, before the main menu.

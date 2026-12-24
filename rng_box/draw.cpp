@@ -103,10 +103,11 @@ void locked_centered(GFXcanvas1& c, int16_t baseline) {
 }
 
 void input_icon(GFXcanvas1& c, int16_t cx, int16_t cy, char kind) {
-  if (kind == 'A') {  // the Action button: a thin ring round a big dot (Alec, 2026-12-18)
+  if (kind == 'A') {  // the Action button as on the code cards (D072, Alec's Onshape drawing,
+                      // 2026-12-24): a solid disc with a thin ring just inside its edge
     c.fillCircle(cx, cy, 13, BLACK);
-    c.fillCircle(cx, cy, 11, WHITE);
-    c.fillCircle(cx, cy, 8, BLACK);
+    c.drawCircle(cx, cy, 11, WHITE);
+    c.fillCircle(cx, cy, 10, BLACK);
     return;
   }
   // The dial arrows printed on the box (assets/panel-icons), centred on (cx, cy).
