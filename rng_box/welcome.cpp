@@ -22,7 +22,7 @@ void text_mid(GFXcanvas1& c, const char* s, int16_t cx, int16_t baseline, const 
 }
 }  // namespace
 
-void draw_controls(GFXcanvas1& c) {
+void draw_controls(GFXcanvas1& c, const char* footer) {
   draw::clear(c);
   const int16_t W = c.width();
   // Action: the arcade button on top of the case, straight above the screen.
@@ -44,7 +44,7 @@ void draw_controls(GFXcanvas1& c) {
 
   c.drawFastHLine(0, 266, W, draw::BLACK);
   c.drawFastHLine(0, 267, W, draw::BLACK);
-  text_mid(c, "Click the stick to continue", W / 2, 292, draw::FONT_SMALL);
+  text_mid(c, footer, W / 2, 292, draw::FONT_SMALL);
 }
 // T044: what the panel shows while the box sits wrapped, the SHIM switched off: the
 // emblem small, and the one thing to do.
@@ -77,7 +77,7 @@ void draw_start(GFXcanvas1& c) {
 }
 
 // T044: the last intro page, before the main menu.
-void draw_overview(GFXcanvas1& c) {
+void draw_overview(GFXcanvas1& c, const char* footer) {
   draw::clear(c);
   draw::title(c, "Inside this box");
   const int16_t X = 12;
@@ -96,6 +96,6 @@ void draw_overview(GFXcanvas1& c) {
   for (const char* l : LINES) { if (*l) draw::text_at(c, l, X, y, draw::FONT_SMALL); y += *l ? 24 : 8; }
   c.drawFastHLine(0, 266, c.width(), draw::BLACK);
   c.drawFastHLine(0, 267, c.width(), draw::BLACK);
-  text_mid(c, "Click the stick for the menu", c.width() / 2, 292, draw::FONT_SMALL);
+  text_mid(c, footer, c.width() / 2, 292, draw::FONT_SMALL);
 }
 }  // namespace welcome

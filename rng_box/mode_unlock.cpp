@@ -17,6 +17,7 @@
 #include "panel_icons.h"
 #include "qr_code.h"
 #include "unlock.h"
+#include "welcome.h"
 
 namespace {
 class UnlockMode : public Mode {
@@ -225,25 +226,34 @@ class UnlockMode : public Mode {
 UnlockMode g_unlock;
 
 // Settings > About (D037). Page 1: the emblem, "Created by Alec" and the version, all
-// centred. A dial turn puts a box round the version; click on it opens page 2: the QR code
-// and URL of the source, the version and the user access level. The QR code and URL only
-// once fully unlocked: the repo stays private until then (D017). Back: page 2 to page 1,
-// page 1 to Settings. Action does nothing here.
+// centred. A dial turn puts a box round the version. D096 (Alec, 2026-12-24): a click on it
+// opens the About menu: Source code (the QR code and URL once fully unlocked, D017; before
+// that "comes with the last unlock code"), Inside this box and Controls (the intro pages),
+// Version (version and user access level). Click on a page or Back: the menu; Back on the
+// menu: page 1; Back on page 1: Settings. While the version shows LOCKED (two or more codes
+// left, D038), the click opens code entry instead. Action does nothing here.
 class AboutMode : public Mode {
  public:
   const char* title() const override { return "About"; }
-  void enter() override { finished_ = false; boxed_ = false; details_ = false; open_code_ = false; }
+  void enter() override { finished_ = false; boxed_ = false; page_ = P_MAIN; sel_ = 0; open_code_ = false; }
   bool wants_code() { bool w = open_code_; open_code_ = false; return w; }
   void generate() override {}
   bool finished() const override { return finished_; }
   bool on_event(Event e) override {
-    if (details_) {
-      if (e == Event::Click || e == Event::Back) details_ = false;
+    if (page_ == P_MENU) {
+      if (e == Event::TurnCW && sel_ + 1 < N_ITEMS) sel_++;
+      else if (e == Event::TurnCCW && sel_ > 0) sel_--;
+      else if (e == Event::Click) page_ = (Page)(P_SOURCE + sel_);
+      else if (e == Event::Back) page_ = P_MAIN;
+      return true;
+    }
+    if (page_ != P_MAIN) {
+      if (e == Event::Click || e == Event::Back) page_ = P_MENU;
       return true;
     }
     if (e == Event::TurnCW || e == Event::TurnCCW) boxed_ = true;
     else if (e == Event::Click && boxed_) {
-      if (unlock::full()) details_ = true;
+      if (unlock::access_level() <= 1) { page_ = P_MENU; sel_ = 0; }
       else open_code_ = true;  // a LOCKED version opens code entry, like every LOCKED row
     }
     else if (e == Event::Back) finished_ = true;
@@ -253,45 +263,61 @@ class AboutMode : public Mode {
     char v[24], lvl[40];
     snprintf(v, sizeof v, "v%s", cfg::FW_VERSION);
     snprintf(lvl, sizeof lvl, "User access level: %u", unlock::access_level());
-    if (!details_) {
-      draw::emblem_centered(c, 6);
-      draw::text_centered(c, "Created by Alec", 244, draw::FONT_MED);
-      // User access levels 4 to 2 (two or more codes left): no version, just LOCKED (D038).
-      const bool show_v = unlock::access_level() <= 1;
-      if (show_v) draw::text_centered(c, v, 284, draw::FONT_SMALL);
-      else draw::locked_centered(c, 284);
-      if (boxed_) {
-        int16_t bx, by;
-        uint16_t bw, bh;
-        c.setFont(draw::FONT_SMALL);
-        c.setTextSize(1);
-        c.getTextBounds(show_v ? v : "LOCKED", 0, 0, &bx, &by, &bw, &bh);
-        const int16_t w = (int16_t)bw + (show_v ? 24 : 70), x = (c.width() - w) / 2;
-        c.drawRect(x, 260, w, 34, draw::BLACK);
-        c.drawRect(x + 1, 261, w - 2, 32, draw::BLACK);
+    static const char* const BACK = "Click the stick to go back";
+    switch (page_) {
+      case P_MAIN: break;
+      case P_MENU: {
+        const char* items[N_ITEMS] = {"Source code", "Inside this box", "Controls", "Version"};
+        draw::menu_page(c, "About", items, N_ITEMS, sel_);
+        return;
       }
-      return;
+      case P_INSIDE: welcome::draw_overview(c, BACK); return;
+      case P_CONTROLS: welcome::draw_controls(c, BACK); return;
+      case P_VERSION:
+        draw::title(c, "Version");
+        draw::text_centered(c, v, 120, draw::FONT_MED);
+        draw::text_centered(c, lvl, 170, draw::FONT_SMALL);
+        return;
+      case P_SOURCE:
+        if (unlock::full()) {
+          constexpr int16_t M = 6;
+          const int16_t size = QR_N * M, x0 = (c.width() - size) / 2, y0 = 14;
+          for (int y = 0; y < QR_N; y++)
+            for (int x = 0; x < QR_N; x++)
+              if (QR_ROWS[y][x] == '1') c.fillRect(x0 + x * M, y0 + y * M, M, M, draw::BLACK);
+          draw::text_centered(c, QR_URL + 8, y0 + size + 24, draw::FONT_TINY);
+          draw::text_centered(c, BACK, 292, draw::FONT_TINY);
+        } else {
+          draw::title(c, "Source code");
+          draw::text_centered(c, "Comes with", 130, draw::FONT_SMALL);
+          draw::text_centered(c, "the last unlock code", 160, draw::FONT_SMALL);
+        }
+        return;
     }
-    if (unlock::full()) {
-      constexpr int16_t M = 5;
-      const int16_t size = QR_N * M, x0 = (c.width() - size) / 2, y0 = 8;
-      for (int y = 0; y < QR_N; y++)
-        for (int x = 0; x < QR_N; x++)
-          if (QR_ROWS[y][x] == '1') c.fillRect(x0 + x * M, y0 + y * M, M, M, draw::BLACK);
-      draw::text_centered(c, QR_URL + 8, y0 + size + 22, draw::FONT_TINY);
-      draw::text_centered(c, v, 240, draw::FONT_SMALL);
-      draw::text_centered(c, lvl, 276, draw::FONT_SMALL);
-    } else {
-      draw::title(c, "About");
-      draw::text_centered(c, v, 110, draw::FONT_MED);
-      draw::text_centered(c, lvl, 160, draw::FONT_SMALL);
-      draw::text_centered(c, "Source code: comes with", 220, draw::FONT_SMALL);
-      draw::text_centered(c, "the last unlock code", 250, draw::FONT_SMALL);
+    draw::emblem_centered(c, 6);
+    draw::text_centered(c, "Created by Alec", 244, draw::FONT_MED);
+    // User access levels 4 to 2 (two or more codes left): no version, just LOCKED (D038).
+    const bool show_v = unlock::access_level() <= 1;
+    if (show_v) draw::text_centered(c, v, 284, draw::FONT_SMALL);
+    else draw::locked_centered(c, 284);
+    if (boxed_) {
+      int16_t bx, by;
+      uint16_t bw, bh;
+      c.setFont(draw::FONT_SMALL);
+      c.setTextSize(1);
+      c.getTextBounds(show_v ? v : "LOCKED", 0, 0, &bx, &by, &bw, &bh);
+      const int16_t w = (int16_t)bw + (show_v ? 24 : 70), x = (c.width() - w) / 2;
+      c.drawRect(x, 260, w, 34, draw::BLACK);
+      c.drawRect(x + 1, 261, w - 2, 32, draw::BLACK);
     }
   }
 
  private:
-  bool finished_ = false, boxed_ = false, details_ = false, open_code_ = false;
+  enum Page : uint8_t { P_MAIN, P_MENU, P_SOURCE, P_INSIDE, P_CONTROLS, P_VERSION };
+  static constexpr uint8_t N_ITEMS = 4;
+  bool finished_ = false, boxed_ = false, open_code_ = false;
+  Page page_ = P_MAIN;
+  uint8_t sel_ = 0;
 };
 AboutMode g_about;
 }  // namespace
