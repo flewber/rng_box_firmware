@@ -10,12 +10,13 @@ bool power_usb_present();   // VBUS sense (GP24)
 float power_vsys_volts();   // VSYS through the onboard /3 divider (T011 calibrates)
 bool power_battery_low();   // battery icon below 15% (D006). T011 stub: always false
 // Empty battery (T040): on battery (not USB) and VSYS under EMPTY_VSYS_MV on three reads
-// 20 ms apart. Checked at every wake before the display is touched; the box then shows the
+// 20 ms apart. Checked at every wake before the display is touched, and once a minute while
+// awake (0.9.68; not on the battery test page, which drains to 3.00 V on purpose); the box then shows the
 // "Battery empty" page and powers off with the minute alarm off. 3.30 V VSYS is about 4% on
 // the T026 table (the 5% row is 3347 mV); the box ran on idle draw to ~2.55 V there, so it
 // still draws the page reliably, and the ~130 uA off current then takes about two months to
 // reach the SHIM's 2.8 V cutoff (estimate).
-constexpr uint16_t EMPTY_VSYS_MV = cfg::EMPTY_TEST_BUILD ? 4200 : 3300;
+constexpr uint16_t EMPTY_VSYS_MV = cfg::EMPTY_TEST_BUILD ? 4150 : 3300;
 bool power_battery_empty();
 
 // Battery charge estimate (T011, D032). The table comes from the T026 discharge to the

@@ -230,7 +230,7 @@ void render_empty(GFXcanvas1& c) {
   draw::text_centered(c, "Battery empty", 170, draw::FONT_BIG);
   draw::text_centered(c, "Charge over USB,", 220, draw::FONT_SMALL);
   draw::text_centered(c, "then press any button", 250, draw::FONT_SMALL);
-  if (cfg::EMPTY_TEST_BUILD) draw::text_centered(c, "TEST BUILD: empty below 4.20 V", 290, draw::FONT_TINY);
+  if (cfg::EMPTY_TEST_BUILD) draw::text_centered(c, "TEST BUILD: empty below 4.15 V", 290, draw::FONT_TINY);
 }
 
 void enter_empty() {
@@ -241,6 +241,20 @@ void enter_empty() {
   screen = Screen::Home;
   home_sel = 0;
   sleep_now(false);
+}
+
+// 0.9.68: once a minute while awake, so a box left running (Life, a simulation) shows the page
+// instead of dying mid-run. Not on the battery test page (it drains to 3.00 V on purpose).
+void check_empty_awake() {
+  static uint32_t last = 0;
+  if (millis() - last < 60000) return;
+  last = millis();
+  if (screen == Screen::ModePage && cur_mode == ModeId::Battery) return;
+  if (!power_battery_empty()) return;
+  Serial.printf("[ui] battery empty while awake (VSYS under %u mV)\n", (unsigned)EMPTY_VSYS_MV);
+  picker_open = after_open = full_open = relock_open = controls_open = false;
+  leave_current();
+  enter_empty();
 }
 
 // ---------- navigation ----------
@@ -853,6 +867,8 @@ void ui_loop() {
     standby_poll();
     return;
   }
+  check_empty_awake();
+  if (phase == Phase::Standby) return;  // still powered after the empty page (USB, no latch)
   uint32_t now = millis();
   // 0.6.0: apply every input that arrived during the last refresh before drawing again,
   // so a quick dial spin or a tap during a refresh lands on the next frame (input.cpp).
