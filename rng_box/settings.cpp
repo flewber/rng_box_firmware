@@ -72,7 +72,8 @@ void sanitize(Settings& s) {
   for (auto& v : s.sim_cell_px) if (v != 0 && v != 2 && v != 4 && v != 8 && v != 16) v = 0;
   for (auto& v : s.sim_dead_edges) if (v > 1) v = 0;
   for (auto& v : s.sim_flip_idx) if (v >= LIFE_FLIP_COUNT) v = 0;
-  if (s.default_action == DefaultAction::Sim && s.action_slot >= 6) s.default_action = DefaultAction::Coin;  // anim::COUNT
+  if (s.sim_timeout_xmas >= LIFE_TIMEOUT_COUNT) s.sim_timeout_xmas = 0;
+  if (s.default_action == DefaultAction::Sim && s.action_slot >= 7) s.default_action = DefaultAction::Coin;  // anim::COUNT
   if (s.standby_after >= STANDBY_AFTER_COUNT) s.standby_after = 0;
   if (s.standby_full >= STANDBY_FULL_COUNT) s.standby_full = 0;
   if (s.tz_label >= TZ_LABEL_COUNT) s.tz_label = 0;

@@ -26,22 +26,20 @@ void draw_controls(GFXcanvas1& c) {
   const int16_t W = c.width();
   // Action: the arcade button on top of the case, straight above the screen.
   draw::arrow_up(c, W / 2, 4);
-  text_mid(c, "Action button", W / 2, 102, draw::FONT_SMALL);
-  text_mid(c, "flips a coin", W / 2, 124, draw::FONT_TINY);
+  text_mid(c, "Configurable Action button", W / 2, 102, draw::FONT_SMALL);  // D070
 
   // Back: below the screen, on the left.
   const int16_t bx = 78;
   bitmap2x(c, bx - ICON_BACK_W, 160, ICON_BACK, ICON_BACK_W, ICON_BACK_H);
   text_mid(c, "Back", bx, 224, draw::FONT_SMALL);
-  text_mid(c, "goes back", bx, 246, draw::FONT_TINY);
 
   // The dial: below the screen, on the right. Turn it to move, click it to choose.
   const int16_t dx = 318;
   bitmap2x(c, dx - 5 - 2 * ICON_CCW_W, 146, ICON_CCW, ICON_CCW_W, ICON_CCW_H);
   bitmap2x(c, dx + 5, 146, ICON_CW, ICON_CW_W, ICON_CW_H);
   text_mid(c, "Turn: move", dx, 218, draw::FONT_SMALL);
-  c.drawBitmap(dx - 84, 224, ICON_CLICK, ICON_CLICK_W, ICON_CLICK_H, draw::BLACK);
-  draw::text_at(c, "Click: pick", dx - 56, 252, draw::FONT_SMALL);
+  c.drawBitmap(dx - 94, 224, ICON_CLICK, ICON_CLICK_W, ICON_CLICK_H, draw::BLACK);
+  draw::text_at(c, "Click: select", dx - 66, 252, draw::FONT_SMALL);
 
   c.drawFastHLine(0, 266, W, draw::BLACK);
   c.drawFastHLine(0, 267, W, draw::BLACK);

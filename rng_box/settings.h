@@ -95,6 +95,7 @@ struct Settings {
   uint8_t sim_cell_px[3];     // rule simulations (Day and Night, Seeds, Maze rule): 2, 4, 8, 16; 0 = its default
   uint8_t sim_dead_edges[3];  // 1 = cells past the edge are dead (0: borders loop round)
   uint8_t sim_flip_idx[3];    // index into LIFE_FLIP_PER100; 0 = off
+  uint8_t sim_timeout_xmas;   // 0.9.74 (D071): Standby after for Merry Christmas (anim 6), coded as sim_timeout
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its

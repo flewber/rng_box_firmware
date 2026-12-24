@@ -106,7 +106,7 @@ Result try_code(const char* code, uint8_t* lvl) {
 
 const char* level_items(uint8_t lvl) {
   switch (lvl) {
-    case 1: return "The Simulations menu, with:\n- Game of Life\n- Maze rule\n- Seeds";
+    case 1: return "The Simulations menu, with:\n- Game of Life\n- Maze rule\n- Merry Christmas\n- Seeds";
     case 2: return "Two more Random Number Generators:\n- Pick a card\n- 1 in N";
     case 3: return "The rest of the Simulations:\n- Crystal growth\n- Day and Night\n- Forest fire\n"
                    "- Generate maze and solve\nAnd Settings > Developer mode";

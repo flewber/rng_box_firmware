@@ -105,7 +105,7 @@ class SimMode : public Mode {
   }
   // D066: each simulation's own Standby after (Life's setting until 0.9.70).
   uint32_t idle_timeout_ms() const override {
-    return LIFE_TIMEOUT_MIN[sim_timeout_idx(settings().sim_timeout[sel_])] * 60UL * 1000UL;
+    return LIFE_TIMEOUT_MIN[sim_timeout_idx(tcode())] * 60UL * 1000UL;
   }
   bool full_refresh_on_leave() const override { return true; }  // D015, as Life
 
@@ -137,6 +137,8 @@ class SimMode : public Mode {
   static constexpr const char* FLIP_NAMES[6] = {"off", "1 per 100 gens", "1 per 10 gens", "1 per gen",
                                                 "3 per gen", "10 per gen"};
   bool rule() const { return sel_ < 3; }
+  // Standby after code of this simulation (D066; Merry Christmas has its own byte, D071).
+  uint8_t& tcode() const { Settings& s = settings(); return sel_ < 6 ? s.sim_timeout[sel_] : s.sim_timeout_xmas; }
   uint8_t rows(Row* out) const {
     uint8_t n = 0;
     if (rule()) { out[n++] = R_SIZE; out[n++] = R_WRAP; out[n++] = R_FLIPS; }
@@ -164,7 +166,7 @@ class SimMode : public Mode {
       case R_SIZE: for (int i = 0; i < 4; i++) if (SIZES[i] == cell_px()) return i; return 1;
       case R_FLIPS: return s.sim_flip_idx[sel_];
       case R_LIGHTNING: return s.fire_lightning - FIRE_LIGHTNING_MIN;
-      default: return sim_timeout_idx(s.sim_timeout[sel_]);
+      default: return sim_timeout_idx(tcode());
     }
   }
   void pop_set(Row r, int i) {
@@ -173,7 +175,7 @@ class SimMode : public Mode {
       case R_SIZE: s.sim_cell_px[sel_] = SIZES[i]; break;
       case R_FLIPS: s.sim_flip_idx[sel_] = i; break;
       case R_LIGHTNING: s.fire_lightning = FIRE_LIGHTNING_MIN + i; break;
-      default: s.sim_timeout[sel_] = sim_timeout_code(i); break;
+      default: tcode() = sim_timeout_code(i); break;
     }
   }
 
@@ -196,7 +198,7 @@ class SimMode : public Mode {
           else snprintf(lines[i], 44, "Lightning: every %u gens", fire_lightning_gens(s.fire_lightning));
           break;
         case R_TIMEOUT:
-          timeout_text(tv, sizeof tv, LIFE_TIMEOUT_MIN[sim_timeout_idx(s.sim_timeout[sel_])]);
+          timeout_text(tv, sizeof tv, LIFE_TIMEOUT_MIN[sim_timeout_idx(tcode())]);
           snprintf(lines[i], 44, "Standby after: %s", tv);
           break;
       }

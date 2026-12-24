@@ -64,15 +64,104 @@ const Rule* rule = nullptr;
 uint16_t flip_acc = 0;  // D066 random flips: accumulator in flips per 100 generations
 uint32_t flips = 0;     // flips this run; a run with any never ends by itself
 
+// ---------- 6: Merry Christmas (D071, Alec 2026-12-24; T045 "plate-halo") ----------
+// Maze rule on 4 px cells around a frozen block: "MERRY CHRISTMAS" / "UNCLE KEVIN" as white
+// 1-cell corridors in a solid black plate (the text's box plus 2 cells). Each generation
+// the plate is put back, so its cells never change but still count as neighbours. The maze
+// starts from a 2-cell band of TRNG bits round the plate and fills the screen; when it stops
+// changing it is held 6 s, then a new one (as every rule demo).
+const Rule XMAS = {"Merry Christmas", "", B(3), B(1) | B(2) | B(3) | B(4) | B(5), 4, 0};
+bool xmas() { return rule == &XMAS; }
+struct Glyph { char c; const char* rows[7]; };
+const Glyph FONT5x7[] = {  // straight 1-cell strokes, so letters read as maze corridors
+    {'M', {"#####", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#"}},
+    {'E', {"#####", "#....", "#....", "####.", "#....", "#....", "#####"}},
+    {'R', {"####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"}},
+    {'Y', {"#...#", "#...#", "#...#", "#####", "..#..", "..#..", "..#.."}},
+    {'C', {"#####", "#....", "#....", "#....", "#....", "#....", "#####"}},
+    {'H', {"#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"}},
+    {'I', {"###", ".#.", ".#.", ".#.", ".#.", ".#.", "###"}},
+    {'S', {"#####", "#....", "#....", "#####", "....#", "....#", "#####"}},
+    {'T', {"#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."}},
+    {'A', {"#####", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"}},
+    {'U', {"#...#", "#...#", "#...#", "#...#", "#...#", "#...#", "#####"}},
+    {'N', {"###.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.#.#", "#.###"}},
+    {'L', {"#....", "#....", "#....", "#....", "#....", "#....", "#####"}},
+    {'K', {"#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"}},
+    {'V', {"#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."}},
+    {' ', {"..", "..", "..", "..", "..", "..", ".."}},
+};
+const char* const XMAS_LINES[2] = {"MERRY CHRISTMAS", "UNCLE KEVIN"};
+constexpr int X_GAP = 1, X_LINE_GAP = 3, X_PAD = 2;
+const Glyph* glyph(char ch) {
+  for (const Glyph& g : FONT5x7) if (g.c == ch) return &g;
+  return &FONT5x7[sizeof FONT5x7 / sizeof FONT5x7[0] - 1];
+}
+int line_w(const char* t) {
+  int w = 0;
+  for (const char* p = t; *p; p++) w += (int)strlen(glyph(*p)->rows[0]) + (p[1] ? X_GAP : 0);
+  return w;
+}
+// st[] marks the plate: 1 = frozen live (wall), 2 = frozen dead (a letter's corridor), 0 = free.
+int px0, py0, pw, ph;  // the plate, in cells
+void xmas_mask() {
+  memset(st, 0, SW * SH);
+  const int tw = line_w(XMAS_LINES[0]) > line_w(XMAS_LINES[1]) ? line_w(XMAS_LINES[0]) : line_w(XMAS_LINES[1]);
+  const int th = 7 * 2 + X_LINE_GAP;
+  const int ox = (geom.w - tw) / 2, oy = (geom.h - th) / 2;
+  px0 = ox - X_PAD; py0 = oy - X_PAD; pw = tw + 2 * X_PAD; ph = th + 2 * X_PAD;
+  for (int y = py0; y < py0 + ph; y++)
+    for (int x = px0; x < px0 + pw; x++) st[y * SW + x] = 1;
+  for (int l = 0; l < 2; l++) {
+    int x = ox + (tw - line_w(XMAS_LINES[l])) / 2;
+    const int y = oy + l * (7 + X_LINE_GAP);
+    for (const char* p = XMAS_LINES[l]; *p; p++) {
+      const Glyph* g = glyph(*p);
+      const int gw = (int)strlen(g->rows[0]);
+      for (int r = 0; r < 7; r++)
+        for (int k = 0; k < gw; k++)
+          if (g->rows[r][k] == '#') st[(y + r) * SW + x + k] = 2;
+      x += gw + X_GAP;
+    }
+  }
+}
+void xmas_apply(life::Grid& g) {  // put the plate back
+  for (int y = py0; y < py0 + ph; y++)
+    for (int x = px0; x < px0 + pw; x++) {
+      const uint32_t m = 1u << (x & 31);
+      if (st[y * SW + x] == 1) g.r[y][x >> 5] |= m; else g.r[y][x >> 5] &= ~m;
+    }
+}
+void xmas_seed(life::Grid& g) {  // a 50% TRNG band, 2 cells wide, round the plate
+  for (int y = py0 - 2; y < py0 + ph + 2; y++)
+    for (int x = px0 - 2; x < px0 + pw + 2; x++) {
+      if (x >= px0 && x < px0 + pw && y >= py0 && y < py0 + ph) continue;
+      if (x < 0 || y < 0 || x >= geom.w || y >= geom.h) continue;
+      if (trng_bits(1)) g.r[y][x >> 5] |= 1u << (x & 31);
+    }
+}
+
 uint8_t rule_index(const Rule& r) { return (uint8_t)(&r - RULES); }
 uint8_t rule_px(uint8_t i) { const uint8_t v = settings().sim_cell_px[i]; return v ? v : RULES[i].px; }
 
 void rule_start(const Rule& r) {
   rule = &r;
-  const uint8_t ri = rule_index(r);
-  geom = life::geom_for(rule_px(ri), !settings().sim_dead_edges[ri]);
   flip_acc = 0;
   flips = 0;
+  if (xmas()) {
+    geom = life::geom_for(4, true);
+    geom.born = r.born;
+    geom.survive = r.survive;
+    life::clear(geom, *cur);
+    xmas_mask();
+    xmas_seed(*cur);
+    xmas_apply(*cur);
+    count = 0;
+    done_at = 0;
+    return;
+  }
+  const uint8_t ri = rule_index(r);
+  geom = life::geom_for(rule_px(ri), !settings().sim_dead_edges[ri]);
   geom.born = r.born;
   geom.survive = r.survive;
   life::clear(geom, *cur);
@@ -94,7 +183,8 @@ bool rule_frame() {
   if (done_at) { if (!hold_over()) return false; rule_start(*rule); return true; }
   life::step(geom, *cur, *nxt);
   life::Grid* t = cur; cur = nxt; nxt = t;
-  const uint16_t per100 = LIFE_FLIP_PER100[settings().sim_flip_idx[rule_index(*rule)]];
+  if (xmas()) xmas_apply(*cur);
+  const uint16_t per100 = xmas() ? 0 : LIFE_FLIP_PER100[settings().sim_flip_idx[rule_index(*rule)]];
   for (flip_acc += per100; flip_acc >= 100; flip_acc -= 100, flips++) {  // as Life's Random flips
     const int x = (int)trng_uniform(geom.w), y = (int)trng_uniform(geom.h);
     cur->r[y][x >> 5] ^= 1u << (x & 31);
@@ -387,9 +477,9 @@ void fire_render(GFXcanvas1& c) {
 }
 
 const char* const TITLES[COUNT] = {RULES[0].title, RULES[1].title, RULES[2].title,
-                                   "Crystal growth", "Generate maze and solve", "Forest fire"};
+                                   "Crystal growth", "Generate maze and solve", "Forest fire", XMAS.title};
 const char* const CAPS[COUNT - 3] = {"Crystal growth: random walkers stick",
-                                     "Maze: random carve, then flood fill solve", "Forest fire: grow, lightning, burn"};
+                                     "Maze: random carve, then flood fill solve", "Forest fire: grow, lightning, burn", ""};
 const char* const INFO[COUNT] = {
     // Day and Night
     "4 px cells and looping edges by default (gear: cell size, borders, random flips). Each generation, every cell counts its 8 "
@@ -445,6 +535,13 @@ const char* const INFO[COUNT] = {
     "bare ground cleared under it, so a single fire front runs round the walls. A lap takes "
     "longer than the forest takes to grow back, so the fire can go round for ever. If it dies "
     "out, a new run starts.",
+    // Merry Christmas
+    "Merry Christmas, Kevin!\n\n"
+    "Maze rule (B3/S12345) on 4 px cells, around a black block that never changes: the "
+    "letters are white corridors one cell wide. The block's cells still count as "
+    "neighbours, so the maze grows out from it.\n\n"
+    "Start: a band two cells wide round the block, one hardware TRNG bit per cell. When "
+    "the screen stops changing it is held 6 s, then a new maze grows.",
 };
 }  // namespace
 
@@ -462,6 +559,7 @@ void start(uint8_t i) {
     case 3: dla_start(); break;
     case 4: maze_start(); break;
     case 5: fire_start(); break;
+    case 6: rule_start(XMAS); break;
   }
 }
 
@@ -471,6 +569,7 @@ bool frame(uint8_t i) {
     case 3: return dla_frame();
     case 4: return maze_frame();
     case 5: return fire_frame();
+    case 6: return rule_frame();
   }
   return false;
 }
@@ -478,7 +577,7 @@ bool frame(uint8_t i) {
 void meta(uint8_t i, char* out, size_t n) {
   char v[16];
   switch (i) {
-    case 0: case 1: case 2: draw::with_commas(v, sizeof v, count); snprintf(out, n, "gen %s", v); return;
+    case 0: case 1: case 2: case 6: draw::with_commas(v, sizeof v, count); snprintf(out, n, "gen %s", v); return;
     case 3: draw::with_commas(v, sizeof v, count); snprintf(out, n, "%s cells", v); return;
     case 4: snprintf(out, n, "%s", phase == MazePhase::Carve ? "carving" : phase == MazePhase::Flood ? "solving" : "solved"); return;
     case 5: draw::with_commas(v, sizeof v, fire_gen); snprintf(out, n, "gen %s", v); return;
@@ -492,6 +591,7 @@ void render(uint8_t i, GFXcanvas1& c) {
     case 3: dla_render(c); break;
     case 4: maze_render(c); break;
     case 5: fire_render(c); break;
+    case 6: rule_render(c); break;
   }
 }
 }  // namespace anim
