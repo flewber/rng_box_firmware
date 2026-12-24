@@ -147,18 +147,26 @@ void xmas_seed(life::Grid& g) {  // a 50% TRNG band, 2 cells wide, round the pla
 // head along the last move; older points shift left and drop off. No axes; the height is
 // scaled to the lowest and highest visible value. Never ends.
 constexpr int TK_MAX = 400;
-int32_t tk[TK_MAX];   // ring buffer of values
+float tk[TK_MAX];     // ring buffer of values
 int tk_head = 0, tk_n = 0;
-int32_t tk_v = 0;
+float tk_v = 0;
 uint32_t tk_last_ms = 0;
-void tk_push(int32_t v) { tk[tk_head] = v; tk_head = (tk_head + 1) % TK_MAX; if (tk_n < TK_MAX) tk_n++; }
-int32_t tk_at(int back) { return tk[(tk_head - 1 - back + 2 * TK_MAX) % TK_MAX]; }  // 0 = newest
-void ticker_start() { tk_head = tk_n = 0; tk_v = 0; tk_push(0); count = 0; tk_last_ms = millis(); }
+int8_t tk_dir = 0;    // the last move: +1 up, -1 down
+uint16_t tk_run = 0;  // moves in a row in that direction
+void tk_push(float v) { tk[tk_head] = v; tk_head = (tk_head + 1) % TK_MAX; if (tk_n < TK_MAX) tk_n++; }
+float tk_at(int back) { return tk[(tk_head - 1 - back + 2 * TK_MAX) % TK_MAX]; }  // 0 = newest
+void ticker_start() { tk_head = tk_n = 0; tk_v = 0; tk_dir = 0; tk_run = 0; tk_push(0); count = 0; tk_last_ms = millis(); }
 bool ticker_frame() {
   const uint32_t every = TICKER_STEP_MS[settings().ticker_speed < TICKER_SPEED_COUNT ? settings().ticker_speed : 0];
   if (every && millis() - tk_last_ms < every) return false;
   tk_last_ms = millis();
-  tk_v += trng_bits(1) ? 1 : -1;
+  // D075: a run of moves the same way grows by the multiplier each time (capped so a very
+  // long run at 2x cannot overflow; 2^20 steps is already far off any useful scale).
+  const int8_t d = trng_bits(1) ? 1 : -1;
+  tk_run = d == tk_dir && tk_run < 20 ? tk_run + 1 : (d == tk_dir ? tk_run : 1);
+  tk_dir = d;
+  const uint8_t mi = settings().ticker_mult < TICKER_MULT_COUNT ? settings().ticker_mult : 0;
+  tk_v += d * powf(TICKER_MULT[mi], (float)(tk_run - 1));
   tk_push(tk_v);
   count++;
   return true;
@@ -167,16 +175,16 @@ void ticker_render(GFXcanvas1& c) {
   const int W = c.width(), H = c.height();
   const int L = TICKER_LEN[ticker_len_idx(settings().ticker_len)];
   const int n = tk_n < L ? tk_n : L;
-  int32_t lo = tk_at(0), hi = lo;
-  for (int k = 1; k < n; k++) { const int32_t v = tk_at(k); if (v < lo) lo = v; if (v > hi) hi = v; }
+  float lo = tk_at(0), hi = lo;
+  for (int k = 1; k < n; k++) { const float v = tk_at(k); if (v < lo) lo = v; if (v > hi) hi = v; }
   // A minimum span (a tenth of the history, at least 8 steps), centred on the data, so the
   // first few moves do not swing across the whole screen.
-  const int32_t span_min = L / 10 > 8 ? L / 10 : 8;
-  if (hi - lo < span_min) { const int32_t mid = lo + (hi - lo) / 2; lo = mid - span_min / 2; hi = lo + span_min; }
+  const float span_min = L / 10 > 8 ? L / 10 : 8;
+  if (hi - lo < span_min) { const float mid = (lo + hi) / 2; lo = mid - span_min / 2; hi = lo + span_min; }
   const float top = 24, bot = H - 40;  // clear of the name strip along the bottom
   const float xt = W - 22, sp = (xt - 4) / (float)(L > 1 ? L - 1 : 1);
   auto X = [&](int back) { return xt - back * sp; };
-  auto Y = [&](int32_t v) { return hi == lo ? (top + bot) / 2 : bot - (v - lo) * (bot - top) / (float)(hi - lo); };
+  auto Y = [&](float v) { return bot - (v - lo) * (bot - top) / (hi - lo); };
   for (int k = n - 1; k > 0; k--) {  // oldest to newest, 3 px thick
     const int16_t x0 = (int16_t)X(k), y0 = (int16_t)Y(tk_at(k)), x1 = (int16_t)X(k - 1), y1 = (int16_t)Y(tk_at(k - 1));
     static const int8_t OFF[5][2] = {{0, 0}, {0, 1}, {0, -1}, {1, 0}, {-1, 0}};
@@ -600,7 +608,10 @@ const char* const INFO[COUNT] = {
     "The newest point is at the right edge, with an arrow along the last move; older ones "
     "slide left and drop off. There are no axes: the height always fits the lowest and "
     "highest point on screen.\n\n"
-    "Gear: speed (every update up to one a minute) and how many generations show. It never ends.",
+    "Gear: speed (every update up to one a minute), how many generations show, and a "
+    "multiplier: with it, each move in a row in the same direction is that many times bigger "
+    "than the one before (1.5x: 1, 1.5, 2.25, ...), so runs turn into rallies and crashes. "
+    "It never ends.",
 };
 }  // namespace
 

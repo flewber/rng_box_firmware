@@ -132,7 +132,7 @@ class SimMode : public Mode {
   // Click toggles a true/false row or opens a pop-up (turn, click to choose, Back to close).
   // Back from the page saves; a change to the grid (cell size, borders, firewall, loop fire)
   // starts a new run, the rest apply to the run on screen.
-  enum Row : uint8_t { R_SIZE, R_WRAP, R_FLIPS, R_LOOP, R_FIREWALL, R_LIGHTNING, R_SPEED, R_LEN, R_TIMEOUT };
+  enum Row : uint8_t { R_SIZE, R_WRAP, R_FLIPS, R_LOOP, R_FIREWALL, R_LIGHTNING, R_SPEED, R_LEN, R_MULT, R_TIMEOUT };
   static constexpr uint8_t SIZES[4] = {2, 4, 8, 16};
   static constexpr const char* FLIP_NAMES[6] = {"off", "1 per 100 gens", "1 per 10 gens", "1 per gen",
                                                 "3 per gen", "10 per gen"};
@@ -146,7 +146,7 @@ class SimMode : public Mode {
     uint8_t n = 0;
     if (rule()) { out[n++] = R_SIZE; out[n++] = R_WRAP; out[n++] = R_FLIPS; }
     if (sel_ == 5) { out[n++] = R_LOOP; out[n++] = R_FIREWALL; out[n++] = R_LIGHTNING; }
-    if (sel_ == 7) { out[n++] = R_SPEED; out[n++] = R_LEN; }  // D074 Stock ticker
+    if (sel_ == 7) { out[n++] = R_SPEED; out[n++] = R_LEN; out[n++] = R_MULT; }  // D074 Stock ticker
     out[n++] = R_TIMEOUT;
     return n;
   }
@@ -169,7 +169,7 @@ class SimMode : public Mode {
   }
   int pop_count(Row r) const {
     return r == R_SIZE ? 4 : r == R_FLIPS ? 6 : r == R_LIGHTNING ? N_LIGHTNING : r == R_SPEED ? TICKER_SPEED_COUNT
-           : r == R_LEN ? TICKER_LEN_COUNT : LIFE_TIMEOUT_COUNT;
+           : r == R_LEN ? TICKER_LEN_COUNT : r == R_MULT ? TICKER_MULT_COUNT : LIFE_TIMEOUT_COUNT;
   }
   int pop_value(Row r) const {
     const Settings& s = settings();
@@ -179,6 +179,7 @@ class SimMode : public Mode {
       case R_LIGHTNING: return s.fire_lightning - FIRE_LIGHTNING_MIN;
       case R_SPEED: return s.ticker_speed;
       case R_LEN: return ticker_len_idx(s.ticker_len);
+      case R_MULT: return s.ticker_mult;
       default: return sim_timeout_idx(tcode());
     }
   }
@@ -190,6 +191,7 @@ class SimMode : public Mode {
       case R_LIGHTNING: s.fire_lightning = FIRE_LIGHTNING_MIN + i; break;
       case R_SPEED: s.ticker_speed = i; break;
       case R_LEN: s.ticker_len = ticker_len_code(i); break;
+      case R_MULT: s.ticker_mult = i; break;
       default: tcode() = sim_timeout_code(i); break;
     }
   }
@@ -214,6 +216,7 @@ class SimMode : public Mode {
           break;
         case R_SPEED: speed_text(tv, sizeof tv, s.ticker_speed); snprintf(lines[i], 44, "Speed: %s", tv); break;
         case R_LEN: snprintf(lines[i], 44, "History length: %u gens", TICKER_LEN[ticker_len_idx(s.ticker_len)]); break;
+        case R_MULT: snprintf(lines[i], 44, "Multiplier: %s", TICKER_MULT_NAMES[s.ticker_mult]); break;
         case R_TIMEOUT:
           timeout_text(tv, sizeof tv, LIFE_TIMEOUT_MIN[sim_timeout_idx(tcode())]);
           snprintf(lines[i], 44, "Standby after: %s", tv);
@@ -236,6 +239,7 @@ class SimMode : public Mode {
         case R_LIGHTNING: snprintf(names[i], 20, "%u gens", fire_lightning_gens(FIRE_LIGHTNING_MIN + i)); break;
         case R_SPEED: speed_text(names[i], 20, i); break;
         case R_LEN: snprintf(names[i], 20, "%u gens", TICKER_LEN[i]); break;
+        case R_MULT: snprintf(names[i], 20, "%s", TICKER_MULT_NAMES[i]); break;
         default: timeout_text(names[i], 20, LIFE_TIMEOUT_MIN[i]); break;
       }
       list[i] = names[i];
