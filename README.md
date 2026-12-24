@@ -13,6 +13,7 @@ Toolchain versions are pinned per sketch in `sketch.yaml` (arduino-pico 6.4.0, G
    `arduino-cli config add board_manager.additional_urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json`
 2. One time: `sudo install -m644 tools/60-rp2-picotool.rules /etc/udev/rules.d/` so picotool can reach the board.
 3. `tools/deploy.sh <sketch_dir>` builds and flashes over USB. The first flash of a blank Pico 2 needs BOOTSEL; after that it reboots itself.
+   On a box with the power latch, someone must hold the Back button for the whole flash (it keeps the latch on while the Pico is in BOOTSEL; JP1 is never fitted). Agents: ask Alec to hold Back and wait for his go-ahead before every flash.
 
 ## Contents
 | Folder | Purpose |
