@@ -203,13 +203,39 @@ void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t t
   if (up) arrow(c, ax, top + (row - 4) / 2, true), slot++;
   for (uint8_t i = first; i < n && i < first + cap; i++, slot++) {
     int16_t y = top + slot * row;
-    item_text(c, items[i], 24, y + 24, box_w - 20);  // 10 px in from the box each side
+    if (items[i] != LOCKED && items[i][0] == DEV) {  // developer-only row: wrench at the right
+      item_text(c, items[i] + 1, 24, y + 24, box_w - 20 - 24);
+      wrench_icon(c, 14 + box_w - 8 - 18, y + (row - 4 - 18) / 2);
+    } else {
+      item_text(c, items[i], 24, y + 24, box_w - 20);  // 10 px in from the box each side
+    }
     if (i == sel) {
       c.drawRect(14, y, box_w, row - 4, BLACK);
       c.drawRect(15, y + 1, box_w - 2, row - 6, BLACK);
     }
   }
   if (down) arrow(c, ax, top + slot * row + (row - 4) / 2, false);
+}
+
+// Wrench (T042): open jaw top-right, handle down to the bottom-left. Drawn by hand, 18 x 18.
+const uint8_t WRENCH[] PROGMEM = {
+    0x00, 0x00, 0x00, 0x00, 0x78, 0x00, 0x00, 0xF0, 0x00, 0x00, 0xE0, 0x00, 0x00, 0xE1, 0x80,
+    0x00, 0xE3, 0x80, 0x00, 0xF7, 0x80, 0x01, 0xFF, 0x00, 0x03, 0xFC, 0x00, 0x07, 0xE0, 0x00,
+    0x0F, 0x80, 0x00, 0x1F, 0x00, 0x00, 0x3E, 0x00, 0x00, 0x7C, 0x00, 0x00, 0x78, 0x00, 0x00,
+    0x30, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+void wrench_icon(GFXcanvas1& c, int16_t x, int16_t y) { c.drawBitmap(x, y, WRENCH, 18, 18, BLACK); }
+
+void sim_strip(GFXcanvas1& c, const char* name, const char* meta, int16_t right) {
+  const int16_t W = c.width() - right, H = c.height(), y = H - SIM_STRIP_H;
+  c.fillRect(0, y, W, SIM_STRIP_H, WHITE);
+  c.drawFastHLine(0, y - 1, W, BLACK);
+  if (right) c.drawFastVLine(W, y - 1, SIM_STRIP_H + 1, BLACK);
+  int16_t mw = 0;
+  if (meta && *meta) {
+    mw = text_w(c, meta, FONT_TINY);
+    text_at(c, meta, W - 8 - mw, H - 9, FONT_TINY);
+  }
+  item_text(c, name, 6, H - 8, W - 6 - (mw ? mw + 18 : 8));  // shrinks to 9 pt if it must
 }
 
 void menu_page(GFXcanvas1& c, const char* title_text, const char* const* items, uint8_t n, int sel,

@@ -13,6 +13,7 @@
 static uint8_t early_held = 0;
 static uint8_t early_raw = 0xFF;      // diagnostics (T037): pin levels at the sample, bit i = pins[i]
 static uint32_t early_us = 0;         // time of the sample, us since boot (0: never ran)
+constexpr uint32_t EARLY_WINDOW_US = 20000;
 __attribute__((constructor(101))) static void early_wake_sample() {
   wdog_start_early();  // 0.9.54: any hang from here on reboots the chip
   // 0.9.64 (D053): the gift carrier powers the encoder (KY-040 +) from GP18. Drive it high
@@ -34,6 +35,16 @@ __attribute__((constructor(101))) static void early_wake_sample() {
   for (int i = 0; i < 3; i++) {
     if (gpio_get(pins[i])) early_raw |= 1 << i;
     else early_held |= masks[i];
+  }
+  // 0.9.69 (T043): keep looking for EARLY_WINDOW_US. One read missed Action presses: its
+  // contact chatters for the whole press (2026-12-17 capture), so the single sample could
+  // land on an open moment. The wake was then taken for a power-on, which showed the
+  // splash with a full refresh and went Home instead of running the action. Any low read
+  // in the window counts. The rail stays up for ~1.5 s after a tap, so 20 ms costs nothing.
+  for (uint32_t t0 = time_us_32(); !early_held && time_us_32() - t0 < EARLY_WINDOW_US;) {
+    for (int i = 0; i < 3; i++)
+      if (!gpio_get(pins[i])) early_held |= masks[i];
+    busy_wait_us(50);
   }
   if (early_held) {
     gpio_init(cfg::PIN_HOLD);

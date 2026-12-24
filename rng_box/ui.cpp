@@ -92,8 +92,11 @@ bool rtc_ok = false;
 bool standby_armed = false;  // software standby wakes only after all buttons were released
 Screen unlock_return = Screen::Home;  // where the unlock code (or About) page goes back to
 bool relock_open = false;    // Settings > Convert to locked demo mode: the confirm pop-up
-bool controls_open = false;  // D054: the first-use controls page is up (only a dial click closes it)
+// D054, T044: the intro page that is up (0 none, 1 controls, 2 overview). Only a dial
+// click moves on; the configured action never runs until the main menu (Alec, 2026-12-24).
+uint8_t intro_page = 0;
 void show_splash();
+bool welcome_due();
 uint8_t relock_sel = 0;
 
 // ---------- standby screens ----------
@@ -158,7 +161,7 @@ void sleep_now(bool minute_alarm) {
 // Alarm wake: one minute update of the standby clock (D015: full at the hour).
 void minute_tick() {
   int64_t now;
-  if (settings().standby != StandbyStyle::Clock || !rtc_ok || !rtc_read_unix(now) || !rtc_time_valid()) {
+  if (welcome_due() || settings().standby != StandbyStyle::Clock || !rtc_ok || !rtc_read_unix(now) || !rtc_time_valid()) {
     sleep_now(false);  // stray alarm or no time: static screen stays, alarm off
     return;
   }
@@ -188,6 +191,15 @@ void enter_standby() {
   leave_current();
   screen = Screen::Home;  // where the next button wake lands
   home_sel = 0;
+  intro_page = 0;
+  if (welcome_due()) {  // T044: locked and not yet introduced: the begin page, no clock
+    welcome::draw_begin(display_canvas());
+    display_present(Refresh::Full);
+    pending_hint = Refresh::Auto;
+    panel_tag = make_tag(PanelKind::None, TagBattery{false, -1, false}, 0);
+    sleep_now(false);
+    return;
+  }
   TagBattery tb = tag_battery_now();
   bool clock = settings().standby == StandbyStyle::Clock;
   int64_t now;
@@ -252,7 +264,8 @@ void check_empty_awake() {
   if (screen == Screen::ModePage && cur_mode == ModeId::Battery) return;
   if (!power_battery_empty()) return;
   Serial.printf("[ui] battery empty while awake (VSYS under %u mV)\n", (unsigned)EMPTY_VSYS_MV);
-  picker_open = after_open = full_open = relock_open = controls_open = false;
+  picker_open = after_open = full_open = relock_open = false;
+  intro_page = 0;
   leave_current();
   enter_empty();
 }
@@ -260,7 +273,7 @@ void check_empty_awake() {
 // ---------- navigation ----------
 
 void go(Screen s) {
-  controls_open = false;
+  intro_page = 0;
   picker_open = false;
   after_open = false;
   full_open = false;
@@ -303,9 +316,11 @@ void run_action() {
   open_mode(mode_for_action(s.default_action));
 }
 
-// First-use welcome (D054): in locked demo mode, until the controls page has been closed
-// once, the first input shows the splash and then the controls page. Convert to locked demo
-// mode (and the bench U command) arms it again.
+// First-use intro (D054, T044): in locked mode, until it has been gone through once, every
+// wake (a button, or power-on from the SHIM button) starts it: the splash, the controls page,
+// the overview page, then the main menu. While it is due, standby shows the begin page with
+// the minute alarm off, so a box wrapped (or left) mid-intro shows the begin page again.
+// Enter locked mode (and the bench U command) arms it.
 bool welcome_due() { return unlock::level() == 0 && !settings().welcome_seen; }
 
 void start_welcome() {
@@ -313,17 +328,20 @@ void start_welcome() {
   go(Screen::Home);
   home_sel = 0;
   show_splash();
-  controls_open = true;
+  intro_page = 1;
   pending_hint = Refresh::Full;
   dirty = true;
 }
 
-// The controls page takes only a dial click (it teaches the click); Action held still
-// goes to standby. True if it took the event.
+// The intro pages take only a dial click (it teaches the click) and, on the overview,
+// Back to the controls page. Action held still goes to standby (the begin page). True if
+// it took the event.
 bool controls_event(Event e) {
-  if (controls_open) {
+  if (intro_page) {
     if (e == Event::ActionHold) return false;
-    if (e == Event::Click) {
+    if (e == Event::Click && intro_page == 1) { intro_page = 2; dirty = true; }
+    else if (e == Event::Back && intro_page == 2) { intro_page = 1; dirty = true; }
+    else if (e == Event::Click) {
       settings().welcome_seen = 1;
       settings_save();
       go(Screen::Home);
@@ -343,7 +361,7 @@ void wake(WakeSource w) {
     rtc_scratch_write(0);  // panel content unknown if power is lost while awake
     rtc_clear_alarm_flags();
   }
-  if (welcome_due() && (w == WakeSource::Dial || w == WakeSource::Action || w == WakeSource::Back)) start_welcome();
+  if (welcome_due()) start_welcome();  // T044: power-on too (the SHIM button on the wrapped box)
   else if (w == WakeSource::Action) run_action();
   else go(Screen::Home);
   dirty = true;
@@ -478,7 +496,7 @@ bool on_service_page() {
           cur_mode == ModeId::About);
 }
 
-// Settings > Convert to locked demo mode (developer, D035): a pop-up to confirm.
+// Settings > Enter locked mode (developer, D035; was "Convert to locked demo mode" until 0.9.69): a pop-up to confirm.
 const char* const RELOCK_ITEMS[] = {"Cancel", "Yes, lock the box"};
 bool relock_event(Event e) {
   if (!relock_open) return false;
@@ -487,10 +505,10 @@ bool relock_event(Event e) {
     relock_open = false;
     if (relock_sel == 1) {
       unlock::relock();
-      Serial.println("[ui] converted to locked demo mode");
+      Serial.println("[ui] entered locked mode: begin page, power off");
       home_sel = 0;
       set_sel = 0;
-      go(Screen::Home);
+      enter_standby();  // T044: the begin page, alarm off; now switch the SHIM off and wrap
       return true;
     }
   } else if (e == Event::Back) relock_open = false;
@@ -601,7 +619,8 @@ void handle(Event e) {
 }
 
 void render(GFXcanvas1& c) {
-  if (controls_open) { welcome::draw_controls(c); return; }
+  if (intro_page == 1) { welcome::draw_controls(c); return; }
+  if (intro_page == 2) { welcome::draw_overview(c); return; }
   draw::clear(c);
   switch (screen) {
     case Screen::Home: {
@@ -633,13 +652,13 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_STANDBY_AFTER], 44, "Standby after: %u min", standby_after_min(s.standby_after));
       snprintf(lines[SET_STANDBY_FULL], 44, "Standby full refresh: %u min", standby_full_min(s.standby_full));
       snprintf(lines[SET_FLIP_ANIM], 44, "RNG flip animations: %s", s.flip_anim ? "on" : "off");
-      snprintf(lines[SET_DIAL], 44, "Dial direction: %s", s.dial_reversed ? "reversed" : "normal");
+      snprintf(lines[SET_DIAL], 44, "%cDial direction: %s", draw::DEV, s.dial_reversed ? "reversed" : "normal");
       snprintf(lines[SET_UNLOCK], 44, "Enter unlock code");
-      snprintf(lines[SET_DEVELOPER], 44, "Developer mode: %s", s.developer ? "on" : "off");
-      snprintf(lines[SET_RELOCK], 44, "Convert to locked demo mode");
-      snprintf(lines[SET_LATCH], 44, "Latch test");
-      snprintf(lines[SET_BATTERY], 44, "Battery test");
-      snprintf(lines[SET_DEMOS], 44, "Demos");
+      snprintf(lines[SET_DEVELOPER], 44, "%cDeveloper mode: %s", draw::DEV, s.developer ? "on" : "off");
+      snprintf(lines[SET_RELOCK], 44, "%cEnter locked mode", draw::DEV);
+      snprintf(lines[SET_LATCH], 44, "%cLatch test", draw::DEV);
+      snprintf(lines[SET_BATTERY], 44, "%cBattery test", draw::DEV);
+      snprintf(lines[SET_DEMOS], 44, "%cDemos", draw::DEV);
       snprintf(lines[SET_STORAGE], 44, "Storage: white + off");
       snprintf(lines[SET_ABOUT], 44, "About");
       uint8_t rows[SET_COUNT], n = settings_rows(rows);
@@ -730,7 +749,13 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
     minute_tick();
     return;  // still powered: standby phase continues in ui_loop
   }
-  if (w == WakeSource::PowerOn && unlock::full()) show_splash();
+  // T043 (0.9.69): only on a real cold boot. A wake with no button seen after the box
+  // switched itself off cleanly (the tag holds a standby frame) is a button press too quick
+  // or too chattery to catch, not a power-on: a 3 s splash with a full refresh there looked
+  // like the box ignoring the press. Power lost while awake (battery or SHIM switched while
+  // on) leaves tag 0, so that boot still shows it.
+  const bool clean_off = (tag >> 25) == TAG_MAGIC;
+  if (w == WakeSource::PowerOn && unlock::full() && !clean_off) show_splash();
   wake(w);
 }
 

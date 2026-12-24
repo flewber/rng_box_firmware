@@ -6,7 +6,7 @@
 
 namespace cfg {
 
-constexpr const char* FW_VERSION = "0.9.68";
+constexpr const char* FW_VERSION = "0.9.69";
 // T040 bench check of the battery empty page: true raises the empty threshold to 4.22 V VSYS
 // (about 97% on the T026 table; from a full charge, roughly 3 to 8 h of Life at ~25 mA), and
 // the page says TEST BUILD. Never ship it true.

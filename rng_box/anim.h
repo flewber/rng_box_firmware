@@ -14,4 +14,8 @@ bool frame(uint8_t i);                   // advance one panel update; false: not
 void render(uint8_t i, GFXcanvas1& c);   // draws on a white canvas
 bool take_full_request();               // true once after a demo asks for a full refresh (new maze)
 bool has_settings(uint8_t i);            // true: the demo has its own settings page (gear)
+// The metadata on the simulation strip (T042): "gen 1,234" for the rule demos and Forest
+// fire, "1,234 cells" for Crystal growth, "carving" / "solving" / "solved" for the maze.
+void meta(uint8_t i, char* out, size_t n);
+//            // true: the demo has its own settings page (gear)
 }  // namespace anim

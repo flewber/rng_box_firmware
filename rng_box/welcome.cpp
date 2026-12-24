@@ -45,6 +45,38 @@ void draw_controls(GFXcanvas1& c) {
 
   c.drawFastHLine(0, 266, W, draw::BLACK);
   c.drawFastHLine(0, 267, W, draw::BLACK);
-  text_mid(c, "Click the dial to start", W / 2, 292, draw::FONT_SMALL);
+  text_mid(c, "Click the dial to continue", W / 2, 292, draw::FONT_SMALL);
+}
+// T044: what the panel shows while the box sits wrapped, the SHIM switched off: the
+// emblem small, and the one thing to do.
+void draw_begin(GFXcanvas1& c) {
+  draw::clear(c);
+  draw::emblem(c, c.width() / 2 - draw::EMBLEM_TIP_X / 2, 22, 2);
+  text_mid(c, BEGIN_LINE_1, c.width() / 2, 176, draw::FONT_MED);
+  text_mid(c, BEGIN_LINE_2, c.width() / 2, 214, draw::FONT_MED);
+  text_mid(c, BEGIN_LINE_3, c.width() / 2, 252, draw::FONT_MED);
+}
+
+// T044: the last intro page, before the main menu.
+void draw_overview(GFXcanvas1& c) {
+  draw::clear(c);
+  draw::title(c, "Inside this box");
+  const int16_t X = 12;
+  const char* const LINES[] = {
+      "Every random result on this box",
+      "comes from the true random",
+      "number generator in its chip,",
+      "which turns electrical noise",
+      "into bits.",
+      "",
+      "No pseudo-random algorithm.",
+      "No Wi-Fi, no Bluetooth.",
+      "Some features start locked.",
+  };
+  int16_t y = 72;
+  for (const char* l : LINES) { if (*l) draw::text_at(c, l, X, y, draw::FONT_SMALL); y += *l ? 24 : 8; }
+  c.drawFastHLine(0, 266, c.width(), draw::BLACK);
+  c.drawFastHLine(0, 267, c.width(), draw::BLACK);
+  text_mid(c, "Click the dial for the menu", c.width() / 2, 292, draw::FONT_SMALL);
 }
 }  // namespace welcome

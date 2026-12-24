@@ -552,7 +552,7 @@ class ClockMode : public Mode {
     snprintf(lines[CI_24H], 40, "Clock: %s", s.clock_24h ? "24 h" : "12 h");
     snprintf(lines[CI_BATTERY], 40, "Show battery: %s", s.clock_battery ? "yes" : "no");
     snprintf(lines[CI_SET], 40, "Set time");
-    snprintf(lines[CI_LAYOUT], 40, "Digit layout");
+    snprintf(lines[CI_LAYOUT], 40, "%cDigit layout", draw::DEV);  // developer only (T042 wrench)
     const char* items[CI_COUNT];
     for (uint8_t i = 0; i < CI_COUNT; i++) items[i] = lines[i];
     draw::menu_page(c, "Clock settings", items, clock_items(), sel_);

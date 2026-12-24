@@ -212,18 +212,11 @@ class LifeMode : public Mode {
           else c.fillRect(geom_.ox + x * px, geom_.oy + y * px, px, px, draw::BLACK);
         }
     bool ov = overlay_on();
-    if (ov || settings().life_always_count) {
-      // With the gear shown, a second line says when (or whether) this run will end.
-      char n[16], b[24], e[32] = "";
+    if (ov || settings().life_always_count) {  // T042: name and generation, as every simulation
+      char n[16], b[24];
       draw::with_commas(n, sizeof n, gen_);
       snprintf(b, sizeof b, "gen %s", n);
-      if (ov) end_status(e, sizeof e);
-      const int16_t w = e[0] ? 240 : 150, hgt = e[0] ? 56 : 30;
-      c.fillRect(0, c.height() - hgt, w, hgt, draw::WHITE);
-      c.drawFastHLine(0, c.height() - hgt - 1, w, draw::BLACK);
-      c.drawFastVLine(w, c.height() - hgt - 1, hgt + 1, draw::BLACK);
-      if (e[0]) draw::text_at(c, e, 6, c.height() - 34, draw::FONT_SMALL);
-      draw::text_at(c, b, 6, c.height() - 8, draw::FONT_SMALL);
+      draw::sim_strip(c, "Game of Life", b, ov ? 58 : 0);
     }
     if (ov) {
       c.fillRect(c.width() - 58, c.height() - 58, 58, 58, draw::WHITE);
@@ -446,23 +439,6 @@ class LifeMode : public Mode {
       items[i] = names[i];
     }
     draw::popup(c, items, n, pop_sel_, popup_mark());
-  }
-
-  void end_status(char* out, size_t n) {
-    char a[16];
-    if (flips_) { snprintf(out, n, "flips on: no end"); return; }
-    switch (finder_.state()) {
-      case LoopFinder::State::Found:
-        draw::with_commas(a, sizeof a, finder_.mu());
-        if (!settings().life_regen_on_loop) snprintf(out, n, "loops from gen %s", a);
-        else snprintf(out, n, "ends at gen %s", a);
-        return;
-      case LoopFinder::State::GaveUp: snprintf(out, n, "no end found"); return;
-      default:
-        draw::with_commas(a, sizeof a, finder_.steps());
-        snprintf(out, n, "end: %s gens ahead", a);
-        return;
-    }
   }
 
   void render_settings(GFXcanvas1& c) {

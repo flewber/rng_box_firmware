@@ -455,6 +455,17 @@ bool frame(uint8_t i) {
   return false;
 }
 
+void meta(uint8_t i, char* out, size_t n) {
+  char v[16];
+  switch (i) {
+    case 0: case 1: case 2: draw::with_commas(v, sizeof v, count); snprintf(out, n, "gen %s", v); return;
+    case 3: draw::with_commas(v, sizeof v, count); snprintf(out, n, "%s cells", v); return;
+    case 4: snprintf(out, n, "%s", phase == MazePhase::Carve ? "carving" : phase == MazePhase::Flood ? "solving" : "solved"); return;
+    case 5: draw::with_commas(v, sizeof v, fire_gen); snprintf(out, n, "gen %s", v); return;
+  }
+  if (n) out[0] = 0;
+}
+
 void render(uint8_t i, GFXcanvas1& c) {
   switch (i) {
     case 0: case 1: case 2: rule_render(c); break;

@@ -102,10 +102,12 @@ class SimMode : public Mode {
       return;
     }
     anim::render(sel_, c);
-    if (caption_until_) {
-      c.fillRect(0, c.height() - 30, c.width(), 30, draw::WHITE);
-      c.drawFastHLine(0, c.height() - 31, c.width(), draw::BLACK);
-      draw::text_at(c, anim::caption(sel_), 6, c.height() - 8, draw::FONT_SMALL);
+    // T042: the name and one metadata item, for the first 6 s and while the icons show
+    // (the rule itself is on the info page).
+    if (caption_until_ || icon_until_) {
+      char m[24];
+      anim::meta(sel_, m, sizeof m);
+      draw::sim_strip(c, anim::title(sel_), m, icon_until_ ? 58 : 0);
     }
     if (icon_until_) {
       if (anim::has_settings(sel_)) {

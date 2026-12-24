@@ -45,6 +45,11 @@ void menu(GFXcanvas1& c, const char* const* items, uint8_t n, int sel, int16_t t
 // a status message) under a rule at the bottom. Use this for every menu or settings page.
 void menu_page(GFXcanvas1& c, const char* title_text, const char* const* items, uint8_t n, int sel,
                const char* footer = nullptr);
+// A row whose text starts with DEV (0.9.69, T042, Alec 2026-12-24) gets a wrench at the right
+// end of its box: the row is only there in developer mode (and the Developer mode row itself).
+// The mark is not drawn; the text gets 24 px less room.
+constexpr char DEV = '\x01';
+void wrench_icon(GFXcanvas1& c, int16_t x, int16_t y);  // 18 x 18 px, top-left at (x, y)
 // Pass LOCKED (this exact pointer) as a menu or pop-up item to draw a locked row: a
 // padlock, "LOCKED", a padlock (D035).
 extern const char* const LOCKED;
@@ -73,6 +78,12 @@ void info_icon(GFXcanvas1& c, bool selected, bool above_gear);
 // pages the text takes; with more than one, a footer shows "page 1 of 2".
 // big: 12 pt text with wider lines (short pages, e.g. the unlock messages).
 uint8_t text_page(GFXcanvas1& c, const char* title_s, const char* text, uint8_t page, bool big = false);
+// Simulation strip (0.9.69, T042, Alec 2026-12-24): the one line of text over a running
+// simulation (Life and every animation): the name on the left, one piece of metadata
+// ("gen 1,234") on the right, in a 30 px white bar along the bottom. right: px kept free at
+// the right end for the gear / info icon column (0 = full width).
+constexpr int16_t SIM_STRIP_H = 30;
+void sim_strip(GFXcanvas1& c, const char* name, const char* meta, int16_t right);
 // A push button: label in a box; selected = thick border (same as the menu highlight).
 void button(GFXcanvas1& c, const char* label, int16_t x, int16_t y, int16_t w, int16_t h, bool selected);
 // Die face with pips, top-left at (x, y), size x size px, value 1..6.
