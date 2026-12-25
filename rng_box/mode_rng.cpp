@@ -91,6 +91,7 @@ class RngMode : public Mode {
     }
     gear_focus_ = false;
     editing_ = false;
+    opt_page_ = false;
     generate();
   }
   void generate() override {
@@ -185,8 +186,8 @@ class RngMode : public Mode {
   bool on_event(Event e) override {
     if (id_ == ModeId::Coin && coin_page_) return coin_page_event(e);
     if (id_ == ModeId::Card) return card_event(e);
-    if (id_ == ModeId::Coin || id_ == ModeId::Dice) return gear_event(e);
-    if (id_ != ModeId::OneInN) return false;
+    if (opt_page_ && !editing_) return opt_event(e);  // D106: Roll dice / 1 in N settings
+    if (!editing_) return gear_event(e);  // coin, dice, 1 in N: a turn shows the gear
     if (editing_) {
       switch (editor_.on_event(e)) {
         case DigitEditor::Result::Editing: return true;
@@ -204,19 +205,10 @@ class RngMode : public Mode {
           generate();
           break;
       }
-      editing_ = false;
-      gear_focus_ = false;
+      editing_ = false;  // back to the 1 in N settings page (D106)
       return true;
     }
-    // ui-spec section 3: on the 1 in N page, turn moves focus between result and gear.
-    // D039: clockwise goes down to the gear, counter-clockwise up to the result.
-    if (e == Event::TurnCW || e == Event::TurnCCW) { gear_focus_ = e == Event::TurnCW; return true; }
-    if (e == Event::Click && gear_focus_) {
-      editor_.begin(n(), 9, true);
-      editing_ = true;
-      return true;
-    }
-    return false;  // click on the result or Action: new draw; Back: RNG menu
+    return false;
   }
   void render(GFXcanvas1& c) override {
     if (editing_) {
@@ -227,6 +219,7 @@ class RngMode : public Mode {
       return;
     }
     if (coin_page_) { render_coin_page(c); return; }
+    if (opt_page_) { render_opt_page(c); return; }  // D106
     if (card_page_) { render_card_page(c); return; }  // D084
     draw::title(c, title());
     char buf[40];
@@ -246,7 +239,7 @@ class RngMode : public Mode {
         draw::with_commas(mx, sizeof mx, n());
         snprintf(buf, sizeof buf, "from 1 to %s", mx);
         draw::text_centered(c, buf, 215, draw::FONT_SMALL);
-        draw::gear(c, gear_focus_);
+        render_gear(c);  // D106: a turn shows the gear, as every RNG page
         break;
       }
     }
@@ -255,14 +248,21 @@ class RngMode : public Mode {
       render_gear(c);  // over the history if need be, only while it shows
       return;
     }
-    if (id_ == ModeId::Dice) render_gear(c);
-    if (id_ == ModeId::Dice && dice_n() > 1) {  // total of the dice
+    if (id_ == ModeId::Dice) {
+      render_gear(c);
+      // D106: total (with 2+ dice) and roll count, each a setting.
+      const Settings& s = settings();
+      const bool tot = !s.dice_total_off && dice_n() > 1, cnt = s.dice_count_on;
       unsigned t = 0;
       for (uint8_t i = 0; i < dice_n(); i++) t += dice_[i];
-      snprintf(buf, sizeof buf, "roll %lu, total %u", (unsigned long)count_, t);
+      if (tot && cnt) snprintf(buf, sizeof buf, "roll %lu, total %u", (unsigned long)count_, t);
+      else if (tot) snprintf(buf, sizeof buf, "total %u", t);
+      else if (cnt) snprintf(buf, sizeof buf, "roll %lu", (unsigned long)count_);
+      else return;
     } else
-      snprintf(buf, sizeof buf, "%s %lu", id_ == ModeId::Dice ? "roll" : "draw", (unsigned long)count_);  // shows a repeat is a new draw
+      snprintf(buf, sizeof buf, "draw %lu", (unsigned long)count_);  // shows a repeat is a new draw
     if (id_ == ModeId::Card && settings().card_count_off) return;  // D086
+    if (id_ == ModeId::OneInN && !settings().oneinn_count_on) return;  // D106
     draw::text_at(c, buf, 12, 288, draw::FONT_SMALL);
   }
 
@@ -522,6 +522,12 @@ class RngMode : public Mode {
     }
     if (turn) { gear_until_ = millis() + GEAR_MS; if (!gear_until_) gear_until_ = 1; return true; }
     if (e == Event::Click && gear_until_) {
+      if (id_ == ModeId::Dice || id_ == ModeId::OneInN) {  // D106: a settings page
+        opt_page_ = true;
+        opt_row_ = 0;
+        gear_until_ = 0;
+        return true;
+      }
       if (id_ == ModeId::Coin) {  // D061: its own settings page
         coin_page_ = true;
         coin_row_ = 0;
@@ -535,6 +541,60 @@ class RngMode : public Mode {
     }
     return false;  // click without the gear, or Action: flip; Back: the menu
   }
+  // ---- D106: Roll dice and 1 in N settings pages ----
+  // Roll dice: Dice (pop-up 1 to 6), Show total, Show roll count.
+  // 1 in N: N (the digit editor), Show draw count.
+  bool opt_page_ = false;
+  uint8_t opt_row_ = 0;
+  uint8_t opt_rows() const { return id_ == ModeId::Dice ? 3 : 2; }
+  bool opt_event(Event e) {
+    Settings& s = settings();
+    if (pop_open_) {  // the dice count pop-up
+      if (e == Event::TurnCW && pop_sel_ + 1 < 6) pop_sel_++;
+      else if (e == Event::TurnCCW && pop_sel_ > 0) pop_sel_--;
+      else if (e == Event::Click) { s.dice_count = pop_sel_ + 1; pop_open_ = false; generate(); }
+      else if (e == Event::Back) pop_open_ = false;
+      else if (e != Event::Action) return false;
+      return true;
+    }
+    if (e == Event::TurnCW && opt_row_ + 1 < opt_rows()) opt_row_++;
+    else if (e == Event::TurnCCW && opt_row_ > 0) opt_row_--;
+    else if (e == Event::Click) {
+      if (id_ == ModeId::Dice) {
+        if (opt_row_ == 0) { pop_open_ = true; pop_sel_ = dice_n() - 1; }
+        else if (opt_row_ == 1) s.dice_total_off ^= 1;
+        else s.dice_count_on ^= 1;
+      } else {
+        if (opt_row_ == 0) { editor_.begin(n(), 9, true); editing_ = true; }
+        else s.oneinn_count_on ^= 1;
+      }
+    } else if (e == Event::Back) { opt_page_ = false; settings_save(); }
+    else if (e != Event::Action) return false;  // Hold, ActionHold: as usual
+    return true;
+  }
+  void render_opt_page(GFXcanvas1& c) {
+    const Settings& s = settings();
+    static char rows[3][40];
+    const char* items[3];
+    if (id_ == ModeId::Dice) {
+      snprintf(rows[0], 40, "Dice: %u", dice_n());
+      snprintf(rows[1], 40, "Show total: %s", s.dice_total_off ? "false" : "true");
+      snprintf(rows[2], 40, "Show roll count: %s", s.dice_count_on ? "true" : "false");
+    } else {
+      char v[16];
+      draw::with_commas(v, sizeof v, n());
+      snprintf(rows[0], 40, "N: %s", v);
+      snprintf(rows[1], 40, "Show draw count: %s", s.oneinn_count_on ? "true" : "false");
+    }
+    for (uint8_t i = 0; i < 3; i++) items[i] = rows[i];
+    draw::menu_page(c, id_ == ModeId::Dice ? "Roll dice settings" : "1 in N settings", items, opt_rows(), opt_row_);
+    if (pop_open_) {
+      const char* names[6];
+      for (uint8_t i = 0; i < 6; i++) names[i] = DICE_NAMES[i];
+      draw::popup(c, names, 6, pop_sel_, dice_n() - 1);
+    }
+  }
+
   // ---- Coin flip (D061): settings page, flip count and history lines ----
   static constexpr uint8_t CR_FACE = 0, CR_ANIM = 1, CR_COUNT = 2, CR_HIST = 3, CR_KEEP = 4, CR_ROWS = 5;
   static constexpr int16_t COUNT_MAX_W = 130;  // left of the coin even when it is raised

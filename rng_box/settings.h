@@ -110,6 +110,10 @@ struct Settings {
   uint8_t maze_px;            // 0.9.98 (D099): Generate maze and solve cell size 2, 4, 8, 16; 0 = 4
   int8_t bat_empty_code;      // 0.9.101 (D104, D105): Battery empty below 3300 + 10 x code mV VSYS (0..90); 0 = 3.30 V
   int8_t bat_warn_code;       // 0.9.101 (D104, D105): low battery warning below 3550 + 10 x code mV VSYS (-25..65); 0 = 3.55 V
+  // 0.9.103 (D106): settings pages for 1 in N and Roll dice. 0 = default for each.
+  uint8_t oneinn_count_on;    // 1 = show the draw count on 1 in N (default false)
+  uint8_t dice_total_off;     // 1 = hide the dice total (default: shown)
+  uint8_t dice_count_on;      // 1 = show the roll count (default false)
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its

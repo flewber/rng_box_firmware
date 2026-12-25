@@ -83,6 +83,9 @@ void sanitize(Settings& s) {
   if (s.coin_anim_off > 1) s.coin_anim_off = 0;
   if (s.card_count_off > 1) s.card_count_off = 0;
   if (s.card_history > 1) s.card_history = 0;
+  if (s.oneinn_count_on > 1) s.oneinn_count_on = 0;
+  if (s.dice_total_off > 1) s.dice_total_off = 0;
+  if (s.dice_count_on > 1) s.dice_count_on = 0;
   if (s.bat_empty_code < BAT_EMPTY_MIN || s.bat_empty_code > BAT_EMPTY_MAX) s.bat_empty_code = 0;
   if (s.bat_warn_code < BAT_WARN_MIN || s.bat_warn_code > BAT_WARN_MAX) s.bat_warn_code = 0;
   if (s.maze_px != 0 && s.maze_px != 2 && s.maze_px != 4 && s.maze_px != 8 && s.maze_px != 16) s.maze_px = 0;
@@ -131,6 +134,9 @@ void settings_defaults(Settings& s) {
   s.card_count_off = 1;                // D100 (read as "flip count false" for the card too)
   s.card_history = 0;                  // D100 (read as "history false" for the card too)
   s.one_in_n = 1000000;                // D100: 1 in a million
+  s.oneinn_count_on = 0;               // D106: show draw count false
+  s.dice_total_off = 0;                // D106: show total true
+  s.dice_count_on = 0;                 // D106: show roll count false
   // Game of Life (D100)
   s.life_cell_px = 4;
   s.life_timeout_idx = 3;              // 8 min
