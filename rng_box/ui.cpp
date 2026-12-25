@@ -835,7 +835,7 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_UNLOCK], 44, "Enter unlock code");
       snprintf(lines[SET_DEVELOPER], 44, "%cDeveloper mode: %s", draw::DEV, s.developer ? "true" : "false");
       snprintf(lines[SET_RELOCK], 44, "%cEnter locked mode", draw::DEV);
-      snprintf(lines[SET_LATCH], 44, "%cLatch test", draw::DEV);
+      snprintf(lines[SET_LATCH], 44, "%cWake latch circuit test", draw::DEV);
       snprintf(lines[SET_BATTERY], 44, "%cBattery test", draw::DEV);
       snprintf(lines[SET_DEMOS], 44, "%cDemos", draw::DEV);
       snprintf(lines[SET_STORAGE], 44, "Storage mode");
