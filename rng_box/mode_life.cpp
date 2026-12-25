@@ -39,14 +39,16 @@ Grid g_cur, g_spare, g_start, g_next;
 struct SlotHeader { uint32_t magic; uint8_t version, px, reserved[2]; uint16_t w, h; };
 
 // Info page (T032).
-const char* const INFO_TEXT =
+const char* const INFO_TEXT =  // D110: the same order as the other info pages
     "Conway's Game of Life. Each generation, every cell counts its 8 neighbours, and all "
     "cells change at once:\n"
     "- a dead (white) cell is born with exactly 3;\n"
     "- a live (black) cell survives with 2 or 3, else it dies.\n\n"
     "Start: each cell is one bit from the hardware TRNG, so about half start alive.\n\n"
-    "A run ends where the grid starts to repeat (the box looks ahead to find it). Random "
-    "flips (a setting) flip cells picked by the TRNG; then a run never ends.\n\n"
+    "Ends where the grid starts to repeat (the box looks ahead to find it); then a new run, "
+    "or it keeps looping (a setting). With random flips it never ends.\n\n"
+    "Gear: cell size (1 to 16 px), whether the edges loop round, random flips, standby time, "
+    "new run at end, always show the generation, end-of-run stats.\n\n"
     "Rule code: B3/S23 (B: born with, S: survives with).";
 
 const char* const* const FLIP_NAMES = LIFE_FLIP_NAMES;  // D098

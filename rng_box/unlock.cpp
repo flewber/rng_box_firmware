@@ -96,7 +96,8 @@ Result try_code(const char* code, uint8_t* lvl) {
     if (was) { *lvl = was; return Result::AlreadyUsed; }
     uint8_t next = level() + 1;
     s.unlocked_mask |= next << (2 * i);
-    if (next >= CODES) s.developer = 1;  // the last code unlocks developer mode too (D035)
+    // D111: the last code makes Settings > Developer mode available but leaves it off (D035
+    // switched it on, so Kevin landed in developer mode after the last present).
     settings_save();
     *lvl = next;
     return Result::Unlocked;

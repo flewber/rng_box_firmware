@@ -599,58 +599,71 @@ const char* const TITLES[COUNT] = {RULES[0].title, RULES[1].title, RULES[2].titl
                                    "Crystal growth", "Generate maze and solve", "Forest fire", XMAS.title, "Stock ticker"};
 const char* const CAPS[COUNT - 3] = {"Crystal growth: random walkers stick",
                                      "Maze: random carve, then flood fill solve", "Forest fire: grow, lightning, burn", "", ""};
+// D110 (2026-12-24): every info page in the same order: what happens, Start, how it ends,
+// Gear (its settings, no default values, so the text cannot go stale), then the rule code.
 const char* const INFO[COUNT] = {
     // Day and Night
-    "4 px cells and looping edges by default (gear: cell size, borders, random flips). Each generation, every cell counts its 8 "
-    "neighbours, and all cells change at once:\n"
+    "Each generation, every cell counts its 8 neighbours, and all cells change at once:\n"
     "- a dead (white) cell is born with 3, 6, 7 or 8;\n"
     "- a live (black) cell survives with 3, 4, 6, 7 or 8.\n\n"
     "Black and white follow the same rule: swap every cell and it behaves the same, so black "
     "blobs and white holes both grow and wander.\n\n"
     "Start: each cell is one bit from the hardware TRNG.\n\n"
+    "Ends when the grid repeats (still or blinking): held 6 s, then a new run. Often it keeps "
+    "changing for ever. With random flips it never ends.\n\n"
+    "Gear: cell size (2 to 16 px), whether the edges loop round, random flips, standby time.\n\n"
     "Rule code: B3678/S34678 (B: born with, S: survives with).",
     // Seeds
-    "2 px cells and looping edges by default (gear: cell size, borders, random flips). Each generation, every cell counts its 8 "
-    "neighbours, and all cells change at once:\n"
+    "Each generation, every cell counts its 8 neighbours, and all cells change at once:\n"
     "- a dead cell is born with exactly 2;\n"
     "- every live cell dies: none survives.\n\n"
     "Even so it explodes: sparks keep breeding and spread over the whole screen.\n\n"
     "Start: an 8 x 8 patch in the middle, one hardware TRNG bit per cell.\n\n"
+    "Ends when the grid repeats or dies out: held 6 s, then a new run. With random flips it "
+    "never ends.\n\n"
+    "Gear: cell size (2 to 16 px), whether the edges loop round, random flips, standby time.\n\n"
     "Rule code: B2/S (B: born with, S: survives with; nothing after S: none survive).",
     // Maze rule
-    "2 px cells and looping edges by default (gear: cell size, borders, random flips). Each generation, every cell counts its 8 "
-    "neighbours, and all cells change at once:\n"
+    "Each generation, every cell counts its 8 neighbours, and all cells change at once:\n"
     "- a dead cell is born with exactly 3;\n"
     "- a live cell survives with 1 to 5.\n\n"
-    "It grows outwards as thin walls with corridors between them, like a maze, then "
-    "settles.\n\n"
-    "Start: a 24 x 24 patch in the middle, one hardware TRNG bit per cell.\n\n"
+    "It grows outwards as thin walls with corridors between them, like a maze.\n\n"
+    "Start: a patch in the middle, one hardware TRNG bit per cell (24 cells across at 2 px, "
+    "12 at 4 px, 6 at 8 px, 4 at 16 px, so big cells leave room to grow).\n\n"
+    "Ends when the grid stops changing: held 6 s, then a new run. With random flips it never "
+    "ends.\n\n"
+    "Gear: cell size (2 to 16 px), whether the edges loop round, random flips, standby time.\n\n"
     "Rule code: B3/S12345 (B: born with, S: survives with).",
     // Crystal growth
-    "Diffusion-limited aggregation (4 px cells). One cell starts in the middle. A walker "
-    "appears on a circle just outside the crystal and steps up, down, left or right at "
-    "random (2 TRNG bits a step). When it touches the crystal, it sticks, and a new walker "
-    "starts.\n\n"
+    "Diffusion-limited aggregation on 4 px cells. A walker appears on a circle just outside "
+    "the crystal and steps up, down, left or right at random. When it touches the crystal, it "
+    "sticks, and a new walker starts.\n\n"
     "Branch tips catch walkers before they reach the gaps, so it grows branching arms, like "
     "frost. (Far out, a walker takes one long step to save time.)\n\n"
-    "Ends near the left and right edges; held 6 s, then a new one.",
+    "Start: one cell in the middle; every walker start and step comes from the hardware TRNG.\n\n"
+    "Ends near the left and right edges: held 6 s, then a new one.\n\n"
+    "Gear: standby time.",
     // Maze: make and solve
-    "Make: a random depth-first search on a 49 x 37 grid (4 px cells; gear: 2 to 16 px). From a random cell, knock down "
-    "the wall to a random unvisited neighbour (picked by the TRNG) and move there; when "
-    "stuck, back up. Then there is exactly one path between any two cells.\n\n"
+    "Make: a random depth-first search. From a random cell, knock down the wall to a random "
+    "unvisited neighbour and move there; when stuck, back up. Then there is exactly one path "
+    "between any two cells.\n\n"
     "Solve: a flood (grey) spreads from the top left, nearest cells first (breadth-first), "
     "until it reaches the bottom right. Then only the path stays grey.\n\n"
-    "Held 6 s, then a new maze.",
+    "Start: the first cell and every turn are picked by the hardware TRNG.\n\n"
+    "Ends when solved: held 6 s, then a new maze.\n\n"
+    "Gear: cell size (2 to 16 px; 49 x 37 maze cells at 4 px), standby time.",
     // Forest fire
     "4 px cells: squares are trees, X is fire. Each update:\n"
     "- two generations: fire spreads to the neighbouring trees (up, down, left, right) "
     "and a burning cell burns out and leaves empty ground;\n"
     "- 90 random places grow a tree if empty;\n"
-    "- every 32 generations (gear: 8 to 256), lightning hits a random tree.\n\n"
+    "- every N generations, lightning hits a random tree.\n\n"
     "Start: each cell is a tree with chance 3 in 4. Every place and chance comes from the "
-    "hardware TRNG. It never ends.\n\n"
-    "Firewall (gear): grey firebreak lines where no tree grows, so fire cannot cross them.\n\n"
-    "Induce loop fire (gear): the walls are on and lightning strikes once, left of the walls, with "
+    "hardware TRNG.\n\n"
+    "It never ends.\n\n"
+    "Gear: Induce loop fire, Firewall, Lightning (every 8 to 256 generations), standby time.\n"
+    "- Firewall: grey firebreak lines where no tree grows, so fire cannot cross them.\n"
+    "- Induce loop fire: the walls are on and lightning strikes once, left of the walls, with "
     "bare ground cleared under it, so a single fire front runs round the walls. A lap takes "
     "longer than the forest takes to grow back, so the fire can go round for ever. If it dies "
     "out, a new run starts.",
@@ -662,17 +675,18 @@ const char* const INFO[COUNT] = {
     "Start: a band two cells wide round the block, one hardware TRNG bit per cell. When "
     "the screen stops changing it is held 6 s, then a new maze grows.",
     // Stock ticker
-    "A random walk drawn like a stock chart. Each generation one hardware TRNG bit moves "
-    "the line one step up or down, so it is a fair coin flip, not a price model.\n\n"
-    "The newest point is at the right edge, with an arrow along the last move; older ones "
-    "slide left and drop off. There are no axes: the height always fits the lowest and "
-    "highest point on screen.\n\n"
-    "Gear: speed (every update up to one a minute), how many generations show, and a "
-    "multiplier: with it, each move in a row in the same direction is that many times bigger "
-    "than the one before (1.5x: 1, 1.5, 2.25, ...), so runs turn into rallies and crashes. "
-    "Candlesticks: every 4, 8 or 16 generations as one bar (hollow up, filled down). "
-    "Moving average: a grey line, the mean of the last 8, 16, 32 or 64 values. "
-    "It never ends.",
+    "A random walk drawn like a stock chart. Each generation one hardware TRNG bit picks up "
+    "or down, so it is a fair coin flip, not a price model.\n\n"
+    "The newest point is at the right edge, with an arrow along the last move (none with "
+    "candlesticks); older ones slide left and drop off. There are no axes: the height always "
+    "fits the lowest and highest point on screen.\n\n"
+    "Start: a flat line.\n\n"
+    "It never ends.\n\n"
+    "Gear: speed (every update up to one a minute), history length (16 to 512 generations), "
+    "multiplier (each move in a row the same way is that many times bigger than the one "
+    "before, 1.5x: 1, 1.5, 2.25, ..., so runs turn into rallies and crashes), candlesticks "
+    "(every 4, 8 or 16 generations as one bar, hollow up, filled down), moving average (a "
+    "grey line, the mean of the last 8 to 64 values), standby time.",
 };
 }  // namespace
 
