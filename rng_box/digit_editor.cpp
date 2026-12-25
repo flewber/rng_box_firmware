@@ -1,8 +1,9 @@
 #include "digit_editor.h"
 #include "draw.h"
 
-void DigitEditor::begin(uint32_t value, uint8_t digits, bool with_reset, const char* save_label) {
+void DigitEditor::begin(uint32_t value, uint8_t digits, bool with_reset, const char* save_label, uint8_t point) {
   save_label_ = save_label;
+  point_ = point < digits ? point : 0;
   n_ = digits > MAX_DIGITS ? MAX_DIGITS : digits;
   for (int i = n_ - 1; i >= 0; i--) { d_[i] = value % 10; value /= 10; }
   cur_ = 0;
@@ -35,14 +36,23 @@ DigitEditor::Result DigitEditor::on_event(Event e) {
   return Result::Editing;
 }
 
+constexpr int16_t POINT_W = 14;  // extra room for the decimal point (D105)
+int16_t DigitEditor::digit_x(int16_t x0, uint8_t i) const {
+  return x0 + i * (34 + 5) + (point_ && i >= point_ ? POINT_W : 0);
+}
+
 void DigitEditor::render(GFXcanvas1& c, const char* title, const char* hint) const {
   draw::title(c, title);
   const int16_t bw = 34, gap = 5, bh = 50, y = 80;
-  const int16_t total = n_ * bw + (n_ - 1) * gap;
+  const int16_t total = n_ * bw + (n_ - 1) * gap + (point_ ? POINT_W : 0);
   const int16_t x0 = (c.width() - total) / 2;
   char s[2] = {0, 0};
+  if (point_) {  // D105: the decimal point, on the digits' baseline
+    const int16_t px = digit_x(x0, point_) - gap / 2 - POINT_W / 2 - 3;
+    c.fillRect(px, y + bh - 12, 6, 6, draw::BLACK);
+  }
   for (uint8_t i = 0; i < n_; i++) {
-    const int16_t x = x0 + i * (bw + gap);
+    const int16_t x = digit_x(x0, i);
     s[0] = '0' + d_[i];
     draw::button(c, s, x, y, bw, bh, i == cur_);
     if (i == cur_ && !wheel_) c.fillRect(x + 6, y + bh + 5, bw - 12, 4, draw::BLACK);  // cursor bar
@@ -60,7 +70,7 @@ void DigitEditor::render(GFXcanvas1& c, const char* title, const char* hint) con
   // The wheel: a column over the chosen place, the chosen digit in the middle row on the
   // place itself, two neighbours above and below (wrapping), one row more each way faded
   // by size.
-  const int16_t row = 34, cx = x0 + cur_ * (bw + gap), mid = y;  // middle row = the place
+  const int16_t row = 34, cx = digit_x(x0, cur_), mid = y;  // middle row = the place
   const int16_t wx = cx - 8, ww = bw + 16, top = mid - 2 * row - 6, wh = 5 * row + 2;
   c.fillRect(wx - 3, top - 3, ww + 6, wh + 6, draw::WHITE);
   for (int k = 0; k < 3; k++) c.drawRect(wx - k, top - k, ww + 2 * k, wh + 2 * k, draw::BLACK);

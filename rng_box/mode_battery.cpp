@@ -20,6 +20,7 @@
 // Over USB serial, "B" dumps the log as CSV (tools/battery_log.py). Nothing else is ever
 // sent anywhere.
 #include <LittleFS.h>
+#include "digit_editor.h"
 #include "draw.h"
 #include "modes.h"
 #include "power.h"
@@ -145,7 +146,7 @@ class BatteryMode : public Mode {
     // D104: a turn shows the gear (8 s); a click on it opens Battery settings. Nothing else
     // here takes input, so stray input cannot change the test.
     if (e == Event::TurnCW || e == Event::TurnCCW) { gear_until_ = millis() + 8000; if (!gear_until_) gear_until_ = 1; return true; }
-    if (e == Event::Click && gear_until_) { set_page_ = true; row_ = 0; pop_ = false; gear_until_ = 0; return true; }
+    if (e == Event::Click && gear_until_) { set_page_ = true; row_ = 0; editing_ = false; gear_until_ = 0; return true; }
     if (e == Event::Click || e == Event::Action) return true;
     return false;  // Back leaves (logging stops)
   }
@@ -202,52 +203,47 @@ class BatteryMode : public Mode {
     if (gear_until_) draw::gear(c, true);
   }
 
-  // ---- D104: Battery settings (thresholds on VSYS, 0.01 V steps, lists loop both ways) ----
-  bool set_page_ = false, pop_ = false;
+  // ---- D104, D105: Battery settings. Each row opens the 1 in N digit editor (one digit at
+  // a time, with a decimal point): 3.30 to 4.20 V, Save clamps into that range, Reset sets
+  // the default (3.30 V empty, 3.55 V warning). ----
+  bool set_page_ = false, editing_ = false;
   uint8_t row_ = 0;
-  int pop_sel_ = 0;
   uint32_t gear_until_ = 0;
-  static int pop_n(uint8_t r) { return r == 0 ? BAT_EMPTY_MAX - BAT_EMPTY_MIN + 1 : BAT_WARN_MAX - BAT_WARN_MIN + 1; }
-  static uint16_t row_mv(uint8_t r, int i) {
-    return r == 0 ? bat_empty_mv((int8_t)(BAT_EMPTY_MIN + i)) : bat_warn_mv((int8_t)(BAT_WARN_MIN + i));
-  }
-  static int cur_index(uint8_t r) {
-    return r == 0 ? settings().bat_empty_code - BAT_EMPTY_MIN : settings().bat_warn_code - BAT_WARN_MIN;
-  }
+  DigitEditor ed_;
+  static constexpr uint16_t V_MIN = 330, V_MAX = 420;  // centivolts
   bool settings_event(Event e) {
-    if (pop_) {
-      const int n = pop_n(row_);
-      if (e == Event::TurnCW) pop_sel_ = (pop_sel_ + 1) % n;
-      else if (e == Event::TurnCCW) pop_sel_ = (pop_sel_ + n - 1) % n;
-      else if (e == Event::Click) {
-        if (row_ == 0) settings().bat_empty_code = (int8_t)(BAT_EMPTY_MIN + pop_sel_);
-        else settings().bat_warn_code = (int8_t)(BAT_WARN_MIN + pop_sel_);
-        pop_ = false;
-      } else if (e == Event::Back) pop_ = false;
+    Settings& s = settings();
+    if (editing_) {
+      const DigitEditor::Result r = ed_.on_event(e);
+      if (r == DigitEditor::Result::Editing) return true;
+      if (r == DigitEditor::Result::Saved || r == DigitEditor::Result::Reset) {
+        uint32_t v = r == DigitEditor::Result::Reset ? (row_ == 0 ? 330 : 355) : ed_.value();
+        v = v < V_MIN ? V_MIN : v > V_MAX ? V_MAX : v;
+        if (row_ == 0) s.bat_empty_code = (int8_t)(((int)v * 10 - 3300) / 10);
+        else s.bat_warn_code = (int8_t)(((int)v * 10 - 3550) / 10);
+        settings_save();
+      }
+      editing_ = false;
       return true;
     }
     if (e == Event::TurnCW) row_ = 1;
     else if (e == Event::TurnCCW) row_ = 0;
-    else if (e == Event::Click) { pop_ = true; pop_sel_ = cur_index(row_); }
-    else if (e == Event::Back) { set_page_ = false; settings_save(); full_next_ = true; }
+    else if (e == Event::Click) {
+      editing_ = true;
+      ed_.begin((row_ == 0 ? power_empty_mv() : power_warn_mv()) / 10, 3, true, "Save", 1);
+    } else if (e == Event::Back) { set_page_ = false; settings_save(); full_next_ = true; }
     return true;  // Action does nothing here
   }
   void render_settings(GFXcanvas1& c) {
+    if (editing_) {
+      ed_.render(c, row_ == 0 ? "Battery empty" : "Low battery warning", "VSYS, 3.30 to 4.20 V");
+      return;
+    }
     static char rows[2][40];
     snprintf(rows[0], 40, "Battery empty: %u.%02u V", power_empty_mv() / 1000, power_empty_mv() % 1000 / 10);
     snprintf(rows[1], 40, "Low battery warning: %u.%02u V", power_warn_mv() / 1000, power_warn_mv() % 1000 / 10);
     const char* items[2] = {rows[0], rows[1]};
     draw::menu_page(c, "Battery settings", items, 2, row_, "Defaults 3.30 V and 3.55 V (VSYS)");
-    if (!pop_) return;
-    static char names[61][10];
-    const char* list[61];
-    const int n = pop_n(row_);
-    for (int i = 0; i < n; i++) {
-      const uint16_t mv = row_mv(row_, i);
-      snprintf(names[i], 10, "%u.%02u V", mv / 1000, mv % 1000 / 10);
-      list[i] = names[i];
-    }
-    draw::popup(c, list, n, pop_sel_, cur_index(row_));
   }
 
   void render_test(GFXcanvas1& c) {
