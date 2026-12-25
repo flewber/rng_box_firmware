@@ -290,7 +290,7 @@ void check_empty_awake() {
   last = millis();
   if (screen == Screen::ModePage && cur_mode == ModeId::Battery) return;
   if (!power_battery_empty()) return;
-  Serial.printf("[ui] battery empty while awake (VSYS under %u mV)\n", (unsigned)EMPTY_VSYS_MV);
+  Serial.printf("[ui] battery empty while awake (VSYS under %u mV)\n", (unsigned)power_empty_mv());
   picker_open = after_open = full_open = relock_open = false;
   intro_page = 0;
   leave_current();
@@ -852,7 +852,7 @@ void render(GFXcanvas1& c) {
   }
   // Menu screens: battery level, top right (D032). The Settings pop-up starts below it.
   BatteryLevel b = power_battery_level();
-  draw::battery_icon(c, b.pct, b.usb, b.full);
+  draw::battery_icon(c, b.pct, b.usb, b.full, power_battery_low());
 }
 
 void standby_poll() {
@@ -914,7 +914,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
   }
   // T040: empty battery wins over the minute tick and any button.
   if (power_battery_empty()) {
-    Serial.printf("[ui] battery empty (VSYS under %u mV): empty page, alarm off\n", (unsigned)EMPTY_VSYS_MV);
+    Serial.printf("[ui] battery empty (VSYS under %u mV): empty page, alarm off\n", (unsigned)power_empty_mv());
     enter_empty();
     return;
   }

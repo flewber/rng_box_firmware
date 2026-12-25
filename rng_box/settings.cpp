@@ -83,6 +83,8 @@ void sanitize(Settings& s) {
   if (s.coin_anim_off > 1) s.coin_anim_off = 0;
   if (s.card_count_off > 1) s.card_count_off = 0;
   if (s.card_history > 1) s.card_history = 0;
+  if (s.bat_empty_code < BAT_EMPTY_MIN || s.bat_empty_code > BAT_EMPTY_MAX) s.bat_empty_code = 0;
+  if (s.bat_warn_code < BAT_WARN_MIN || s.bat_warn_code > BAT_WARN_MAX) s.bat_warn_code = 0;
   if (s.maze_px != 0 && s.maze_px != 2 && s.maze_px != 4 && s.maze_px != 8 && s.maze_px != 16) s.maze_px = 0;
   if (s.default_action == DefaultAction::Sim && (s.action_slot >= 8 || s.action_slot == 6)) s.default_action = DefaultAction::Coin;  // anim::COUNT
   if (s.standby_after >= STANDBY_AFTER_COUNT) s.standby_after = 0;

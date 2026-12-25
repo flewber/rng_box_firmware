@@ -1,4 +1,5 @@
 #include "power.h"
+#include "settings.h"
 #include "config.h"
 
 static uint32_t hold_us = 0;
@@ -69,6 +70,7 @@ int power_pct_from_mv(uint16_t vbat_mv, uint16_t vsys_mv, bool usb) {
 }
 
 static bool sink_load = false;
+static uint16_t level_vsys = 0;  // D104: the VSYS of the cached level (sink sag added back)
 static bool level_have = false;
 
 void power_set_sink_load(bool on) {
@@ -91,6 +93,7 @@ BatteryLevel power_battery_level(bool fresh) {
   const uint16_t vb = vbat + (sink_load && vbat >= NO_DIVIDER_MV ? SINK_SAG_VBAT_MV : 0);
   const uint16_t vs = vsys + (sink_load ? SINK_SAG_VSYS_MV : 0);
   cached = {(int8_t)power_pct_from_mv(vb, vs, usb), usb, full};
+  level_vsys = vs;
   at = millis();
   have = true;
   return cached;
@@ -100,13 +103,22 @@ bool power_battery_empty() {
   if (power_usb_present()) return false;  // VSYS is the USB voltage
   for (int i = 0; i < 3; i++) {
     if (i) delay(20);
-    if (power_vsys_volts() * 1000.0f >= EMPTY_VSYS_MV) return false;
+    if (power_vsys_volts() * 1000.0f >= power_empty_mv()) return false;
   }
   return true;
 }
 
+uint16_t power_empty_mv() { return cfg::EMPTY_TEST_BUILD ? 4220 : bat_empty_mv(settings().bat_empty_code); }
+uint16_t power_warn_mv() { return bat_warn_mv(settings().bat_warn_code); }
+
 bool power_battery_low() {
-  return false;  // T011: voltage-to-% table for the 5200 mAh pack (D011), true below 15%
+  static bool low = false;
+  const BatteryLevel b = power_battery_level();  // at most one fresh read every 5 s
+  if (b.usb || !level_vsys) { low = false; return false; }
+  const uint16_t warn = power_warn_mv();
+  if (low) low = level_vsys < warn + 50;  // D104: hysteresis
+  else low = level_vsys < warn;
+  return low;
 }
 
 void power_release() {

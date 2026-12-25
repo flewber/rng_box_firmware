@@ -108,6 +108,8 @@ struct Settings {
   uint8_t card_count_off;     // 0.9.86 (D086): 1 = hide the draw count on Pick a card (0: shown)
   uint8_t card_history;       // 0.9.86 (D086): 1 = show the card history beside the card
   uint8_t maze_px;            // 0.9.98 (D099): Generate maze and solve cell size 2, 4, 8, 16; 0 = 4
+  int8_t bat_empty_code;      // 0.9.101 (D104): Battery empty below 3300 + 10 x code mV VSYS (-30..30); 0 = 3.30 V
+  int8_t bat_warn_code;       // 0.9.101 (D104): low battery warning below 3550 + 10 x code mV VSYS (-25..35); 0 = 3.55 V
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its
@@ -155,6 +157,11 @@ constexpr uint8_t TICKER_CANDLE[] = {0, 4, 8, 16};  // D078: powers of 2
 constexpr uint8_t TICKER_CANDLE_COUNT = sizeof TICKER_CANDLE;
 constexpr uint8_t TICKER_MA[] = {0, 8, 16, 32, 64};  // D078: powers of 2
 constexpr uint8_t TICKER_MA_COUNT = sizeof TICKER_MA;
+// D104: battery thresholds on VSYS, in 0.01 V steps (Battery test > settings).
+constexpr int8_t BAT_EMPTY_MIN = -30, BAT_EMPTY_MAX = 30;  // 3.00 to 3.60 V
+constexpr int8_t BAT_WARN_MIN = -25, BAT_WARN_MAX = 35;    // 3.30 to 3.90 V
+inline uint16_t bat_empty_mv(int8_t code) { return (uint16_t)(3300 + 10 * code); }
+inline uint16_t bat_warn_mv(int8_t code) { return (uint16_t)(3550 + 10 * code); }
 constexpr uint8_t LIFE_FLIP_COUNT = sizeof LIFE_FLIP_PER128 / sizeof LIFE_FLIP_PER128[0];
 static_assert(sizeof LIFE_FLIP_NAMES / sizeof LIFE_FLIP_NAMES[0] == LIFE_FLIP_COUNT, "");
 // D066: a simulation's Standby after, stored shifted so 0 = 8 min (index 3).

@@ -643,15 +643,21 @@ int8_t battery_fill_px(int pct) {
   return (int8_t)f;
 }
 
-void battery_icon(GFXcanvas1& c, int pct, bool usb, bool full) { battery_icon_fill(c, battery_fill(pct, full), usb); }
+void battery_icon(GFXcanvas1& c, int pct, bool usb, bool full, bool low) { battery_icon_fill(c, battery_fill(pct, full), usb, low); }
 
-void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb) {
+void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb, bool low) {
   // Body 36 x 22 with a 2 px outline, tip on the right; centred in the 44 px title bar
   // (0.9.29: 20% taller than the 18 px of 0.9.21, same width, Alec).
   const int16_t w = 36, h = 22, x = c.width() - 6 - 4 - w, y = 11;
   c.fillRect(x, y, w, h, BLACK);
   c.fillRect(x + 2, y + 2, w - 4, h - 4, WHITE);
   c.fillRect(x + w, y + 6, 4, h - 12, BLACK);
+  if (low && !usb) {  // D104: empty, with a bold "!" in the middle
+    const int16_t cx = x + w / 2;
+    c.fillRect(cx - 2, y + 4, 4, 9, BLACK);   // the stroke
+    c.fillRect(cx - 2, y + 15, 4, 3, BLACK);  // the dot
+    return;
+  }
   if (fill == BATTERY_FILL_FULL) {
     // Charged on USB: full bar and a white check mark, 3 px strokes (Alec, 2026-12-17).
     c.fillRect(x + 4, y + 4, BATTERY_FILL_MAX, h - 8, BLACK);
@@ -699,10 +705,9 @@ void battery_icon_fill(GFXcanvas1& c, int8_t fill, bool usb) {
 
 void status(GFXcanvas1& c, bool battery_low) {
   if (!battery_low) return;
-  // Battery outline, top-right (T011 may restyle).
-  const int16_t x = c.width() - 44, y = 8;
-  c.drawRect(x, y, 32, 16, BLACK);
-  c.fillRect(x + 32, y + 5, 3, 6, BLACK);
-  c.fillRect(x + 3, y + 3, 5, 10, BLACK);
+  // D104: the low battery icon (empty with "!") top right, on a white patch so it reads
+  // over a simulation; the same icon the menus show.
+  c.fillRect(c.width() - 52, 6, 50, 32, WHITE);
+  battery_icon_fill(c, 0, false, true);
 }
 }  // namespace draw

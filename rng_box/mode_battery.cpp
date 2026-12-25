@@ -141,9 +141,12 @@ class BatteryMode : public Mode {
       full_next_ = true;
       return true;
     }
-    if (e == Event::TurnCW || e == Event::TurnCCW || e == Event::Click || e == Event::Action) {
-      return true;  // nothing to select: stray input cannot change the test
-    }
+    if (set_page_) return settings_event(e);
+    // D104: a turn shows the gear (8 s); a click on it opens Battery settings. Nothing else
+    // here takes input, so stray input cannot change the test.
+    if (e == Event::TurnCW || e == Event::TurnCCW) { gear_until_ = millis() + 8000; if (!gear_until_) gear_until_ = 1; return true; }
+    if (e == Event::Click && gear_until_) { set_page_ = true; row_ = 0; pop_ = false; gear_until_ = 0; return true; }
+    if (e == Event::Click || e == Event::Action) return true;
     return false;  // Back leaves (logging stops)
   }
 
@@ -153,6 +156,7 @@ class BatteryMode : public Mode {
     uint32_t now = millis();
     bool redraw = false;
     if (confirm_ && now - confirm_at_ >= CONFIRM_MS) { confirm_ = false; redraw = true; }
+    if (gear_until_ && (int32_t)(now - gear_until_) >= 0) { gear_until_ = 0; redraw = true; }
     if (now - last_check_ < CHECK_MS) return redraw;
     last_check_ = now;
     vsys_ = adc_mv(cfg::PIN_VSYS_ADC, 3.0f);
@@ -193,11 +197,65 @@ class BatteryMode : public Mode {
   }
 
   void render(GFXcanvas1& c) override {
+    if (set_page_) { render_settings(c); return; }
+    render_test(c);
+    if (gear_until_) draw::gear(c, true);
+  }
+
+  // ---- D104: Battery settings (thresholds on VSYS, 0.01 V steps, lists loop both ways) ----
+  bool set_page_ = false, pop_ = false;
+  uint8_t row_ = 0;
+  int pop_sel_ = 0;
+  uint32_t gear_until_ = 0;
+  static int pop_n(uint8_t r) { return r == 0 ? BAT_EMPTY_MAX - BAT_EMPTY_MIN + 1 : BAT_WARN_MAX - BAT_WARN_MIN + 1; }
+  static uint16_t row_mv(uint8_t r, int i) {
+    return r == 0 ? bat_empty_mv((int8_t)(BAT_EMPTY_MIN + i)) : bat_warn_mv((int8_t)(BAT_WARN_MIN + i));
+  }
+  static int cur_index(uint8_t r) {
+    return r == 0 ? settings().bat_empty_code - BAT_EMPTY_MIN : settings().bat_warn_code - BAT_WARN_MIN;
+  }
+  bool settings_event(Event e) {
+    if (pop_) {
+      const int n = pop_n(row_);
+      if (e == Event::TurnCW) pop_sel_ = (pop_sel_ + 1) % n;
+      else if (e == Event::TurnCCW) pop_sel_ = (pop_sel_ + n - 1) % n;
+      else if (e == Event::Click) {
+        if (row_ == 0) settings().bat_empty_code = (int8_t)(BAT_EMPTY_MIN + pop_sel_);
+        else settings().bat_warn_code = (int8_t)(BAT_WARN_MIN + pop_sel_);
+        pop_ = false;
+      } else if (e == Event::Back) pop_ = false;
+      return true;
+    }
+    if (e == Event::TurnCW) row_ = 1;
+    else if (e == Event::TurnCCW) row_ = 0;
+    else if (e == Event::Click) { pop_ = true; pop_sel_ = cur_index(row_); }
+    else if (e == Event::Back) { set_page_ = false; settings_save(); full_next_ = true; }
+    return true;  // Action does nothing here
+  }
+  void render_settings(GFXcanvas1& c) {
+    static char rows[2][40];
+    snprintf(rows[0], 40, "Battery empty: %u.%02u V", power_empty_mv() / 1000, power_empty_mv() % 1000 / 10);
+    snprintf(rows[1], 40, "Low battery warning: %u.%02u V", power_warn_mv() / 1000, power_warn_mv() % 1000 / 10);
+    const char* items[2] = {rows[0], rows[1]};
+    draw::menu_page(c, "Battery settings", items, 2, row_, "Defaults 3.30 V and 3.55 V (VSYS)");
+    if (!pop_) return;
+    static char names[61][10];
+    const char* list[61];
+    const int n = pop_n(row_);
+    for (int i = 0; i < n; i++) {
+      const uint16_t mv = row_mv(row_, i);
+      snprintf(names[i], 10, "%u.%02u V", mv / 1000, mv % 1000 / 10);
+      list[i] = names[i];
+    }
+    draw::popup(c, list, n, pop_sel_, cur_index(row_));
+  }
+
+  void render_test(GFXcanvas1& c) {
     char b[48];
     c.setTextWrap(false);
     draw::title(c, "Battery test", draw::TITLE_ICON_W);
     BatteryLevel lvl = power_battery_level();  // the same icon as the menus (D032)
-    draw::battery_icon(c, lvl.pct, lvl.usb, lvl.full);
+    draw::battery_icon(c, lvl.pct, lvl.usb, lvl.full, power_battery_low());
     int y = 76;
     auto line = [&](const char* s) { draw::text_at(c, s, 14, y, draw::FONT_MED); y += 38; };
     snprintf(b, sizeof b, "Vsys: %.3fV", vsys_ / 1000.0f);

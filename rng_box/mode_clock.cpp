@@ -384,7 +384,7 @@ class ClockMode : public Mode {
         face(c, last_minute_, last_minute_ >= 0);
         if (settings().clock_battery) {  // D032 icon, top right (Clock settings > Show battery)
           BatteryLevel b = power_battery_level();
-          draw::battery_icon(c, b.pct, b.usb, b.full);
+          draw::battery_icon(c, b.pct, b.usb, b.full, power_battery_low());
         }
         if (gear_shown_) draw::gear(c, true);
         break;
@@ -631,6 +631,6 @@ void clock_render_test(GFXcanvas1& c, const char* t) {
 void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low, int8_t fill, bool usb) {
   draw::clear(c);
   face(c, unix_minute, true);
-  if (settings().clock_battery) draw::battery_icon_fill(c, fill, usb);
+  if (settings().clock_battery) draw::battery_icon_fill(c, fill, usb, battery_low);
   else draw::status(c, battery_low);
 }
