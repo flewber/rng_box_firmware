@@ -151,6 +151,9 @@ class UnlockMode : public Mode {
       xmas_full_ = false;
       return full ? Refresh::Full : Refresh::NoFull;
     }
+    // D103: no periodic full refresh while a code is typed in (it stalled the page ~2 s in
+    // the middle of a code); the next menu screen catches up.
+    if (page_ == Page::Edit) return Refresh::NoFull;
     return page_ == Page::Qr ? Refresh::Full : Refresh::Auto;
   }
 

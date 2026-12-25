@@ -73,8 +73,9 @@ Button buttons[3] = {
 };
 uint8_t held_at_boot = 0;
 
-volatile int32_t enc_count = 0;
+volatile int32_t enc_count = 0;   // whole detents not yet sent (D103)
 volatile uint8_t enc_state = 0;
+volatile int8_t enc_sub = 0;      // steps since the dial last rested (D103)
 
 constexpr uint8_t QN = 16;
 Event queue[QN];
@@ -86,11 +87,23 @@ void push(Event e) {  // timer IRQ only
 }
 
 // Gray-code transition table: index = previous AB << 2 | current AB.
+// D103 (0.9.100): a detent counts when the dial comes back to its rest state (A = B = 1,
+// measured 2026-12-08) with at least half a detent of steps one way. Until then the raw
+// step count was divided by 4 and the remainder carried on: one bounced or missed edge
+// left a remainder of 1 to 3, and the next turn the other way then fell short (+3 - 4 = -1:
+// no event). Unlock codes alternate directions, so turns were often missed (Alec). Syncing
+// at rest throws any remainder away at every detent.
 void enc_isr() {
   static const int8_t TABLE[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
   uint8_t ab = (digitalRead(cfg::PIN_ENC_A) << 1) | digitalRead(cfg::PIN_ENC_B);
   enc_state = ((enc_state << 2) | ab) & 0x0F;
-  enc_count += TABLE[enc_state];
+  int8_t sub = enc_sub + TABLE[enc_state];
+  if (ab == 3) {  // at rest
+    if (sub >= cfg::ENC_STEPS_PER_DETENT / 2) enc_count++;
+    else if (sub <= -cfg::ENC_STEPS_PER_DETENT / 2) enc_count--;
+    sub = 0;
+  }
+  enc_sub = sub > 8 ? 8 : sub < -8 ? -8 : sub;  // a dial left half-turned and bouncing cannot run away
 }
 
 void update(Button& b, uint32_t now) {
@@ -131,9 +144,8 @@ bool poll_cb(repeating_timer_t*) {
   for (auto& b : buttons) update(b, now);
   // enc_count is written by the pin ISRs; read and adjust it with interrupts off.
   uint32_t irq = save_and_disable_interrupts();
-  int32_t c = enc_count;
-  int n = c / cfg::ENC_STEPS_PER_DETENT;  // whole detents, either sign
-  enc_count = c - n * cfg::ENC_STEPS_PER_DETENT;
+  int n = enc_count;  // whole detents, either sign (D103: counted at rest by enc_isr)
+  enc_count = 0;
   restore_interrupts(irq);
   // Direction: cfg::ENC_CW_IS_NEGATIVE (measured on the carrier), swapped by the
   // Settings > Dial direction option.
@@ -199,6 +211,7 @@ void input_flush() {
   noInterrupts();
   q_len = 0;
   enc_count = 0;
+  enc_sub = 0;
   interrupts();
 }
 
