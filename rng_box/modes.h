@@ -81,6 +81,7 @@ void battery_ext_toggle();  // serial "L": bench check of the GP14 load board  /
 // fill, usb: the battery icon (draw::battery_icon_fill), drawn when Clock settings >
 // Show battery is yes; otherwise the D006 low-battery mark.
 void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low, int8_t fill, bool usb);
+bool clock_y2038_final_hour(int64_t utc);  // D107: the last hour before 0x7FFFFFFF
 void clock_render_test(GFXcanvas1& c, const char* t);  // serial Y / y: "18:88" / "8:88" (spacing check)
 // Default action "Life: load slot X": the next Life enter() loads this slot.
 void life_request_slot(uint8_t slot);

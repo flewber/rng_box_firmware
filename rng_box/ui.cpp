@@ -111,6 +111,8 @@ bool relock_open = false;    // Settings > Convert to locked demo mode: the conf
 // click moves on; the configured action never runs until the main menu (Alec, 2026-12-24).
 uint8_t intro_page = 0;
 void show_splash();
+void wake(WakeSource w);
+void open_mode(ModeId m);
 bool welcome_due();
 uint8_t relock_sel = 0;
 
@@ -178,6 +180,13 @@ void minute_tick() {
   int64_t now;
   if (welcome_due() || settings().standby != StandbyStyle::Clock || !rtc_ok || !rtc_read_unix(now) || !rtc_time_valid()) {
     sleep_now(false);  // stray alarm or no time: static screen stays, alarm off
+    return;
+  }
+  // D107: the countdown's last hour: stay awake on the clock page (it shows seconds).
+  if (clock_y2038_final_hour(now)) {
+    Serial.println("[ui] Y2038 last hour: awake on the clock");
+    wake(WakeSource::PowerOn);
+    open_mode(ModeId::Clock);
     return;
   }
   int64_t m = now / 60;
@@ -707,7 +716,7 @@ void handle(Event e) {
         else if (home_sel == 2) unlock::has(Feature::Simulations) ? go(Screen::SimMenu) : open_unlock(Screen::Home);
         else if (home_sel == HOME_UNLOCK && home_sel < home_gear()) open_unlock(Screen::Home);
         else { set_sel = 0; go(Screen::Settings); }
-      } else if (e == Event::Back) enter_standby();  // D006: Back on Home = standby
+      }  // D108: Back on Home does nothing (standby there confused people; Action held 5 s still does it)
       else if (e == Event::Action) run_action();
       break;
     case Screen::RngMenu:

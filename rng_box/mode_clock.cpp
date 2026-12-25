@@ -117,9 +117,26 @@ void date_line(char* out, size_t n, const Civil& l, int64_t utc, bool with_ampm)
            WEEKDAY_SHORT[l.weekday], l.day, MONTH_SHORT[l.month - 1], l.year, tz);
 }
 
-// "4,147 d 3 h 12 m to go" or, after the wrap, what 32-bit time reads.
+// D107: the short countdown on one line with the hex (time + Y2038): "4,043d to go", with
+// hours under 10 days ("5d 3h"), minutes under a day ("3h 12m"), seconds in the last hour
+// ("12m 5s"; the clock page then redraws every second and never sleeps).
+void countdown(char* out, size_t n, int64_t utc) {
+  const int64_t r = Y2038 - utc;
+  const int32_t d = (int32_t)(r / 86400), h = (int32_t)(r / 3600 % 24), m = (int32_t)(r / 60 % 60), sec = (int32_t)(r % 60);
+  char v[16];
+  if (d >= 10) { draw::with_commas(v, sizeof v, (uint32_t)d); snprintf(out, n, "%sd to go", v); }
+  else if (d >= 1) snprintf(out, n, "%dd %dh to go", (int)d, (int)h);
+  else if (r >= 3600) snprintf(out, n, "%dh %dm to go", (int)h, (int)m);
+  else snprintf(out, n, "%dm %ds to go", (int)m, (int)sec);
+}
+
+// "4,147 d 3 h 12 m to go" or, after the wrap, what 32-bit time reads. D107: in the last hour
+// "12 m 5 s to go" (seconds).
 void y2038_line(char* out, size_t n, int64_t utc) {
-  if (utc <= Y2038) {
+  if (utc <= Y2038 && Y2038 - utc < 3600) {
+    const int64_t r = Y2038 - utc;
+    snprintf(out, n, "%d m %d s to go", (int)(r / 60), (int)(r % 60));
+  } else if (utc <= Y2038) {
     int64_t r = (Y2038 - utc) / 60;  // whole minutes left
     char d[16];
     draw::with_commas(d, sizeof d, (uint32_t)(r / 1440));
@@ -133,7 +150,13 @@ void y2038_line(char* out, size_t n, int64_t utc) {
 void hex_big(GFXcanvas1& c, int64_t utc, int16_t y, int16_t h) {
   char hex[12];
   snprintf(hex, sizeof hex, "%08lX", (unsigned long)(uint32_t)utc);
-  int16_t w = draw::seg_width(hex, h), px = 34;
+  // D107: the "0x" gets its measured width plus a gap (a fixed 34 px let the digits run into it).
+  int16_t bx, by;
+  uint16_t bw, bh;
+  c.setFont(draw::FONT_MED);
+  c.getTextBounds("0x", 0, 0, &bx, &by, &bw, &bh);
+  const int16_t px = bx + (int16_t)bw + 10;
+  int16_t w = draw::seg_width(hex, h);
   int16_t x = (c.width() - w - px) / 2;
   draw::text_at(c, "0x", x, y + h, draw::FONT_MED);
   draw::seg_text(c, hex, x + px, y, h);
@@ -141,7 +164,8 @@ void hex_big(GFXcanvas1& c, int64_t utc, int16_t y, int16_t h) {
 
 // The face for one minute. Pure function of the minute and the settings, so the standby
 // face can be re-rendered after a cold boot (T002 partial refresh).
-void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
+// unix_s (D107): the exact second, for the last hour of the countdown; -1 = the minute.
+void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok, int64_t unix_s = -1) {
   char buf[48];
   if (!time_ok) {
     draw::text_centered(c, "Time not set", 130, draw::FONT_MED);
@@ -149,7 +173,7 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
     draw::text_centered(c, "then Set time", 208, draw::FONT_SMALL);
     return;
   }
-  const int64_t utc = unix_minute * 60;
+  const int64_t utc = unix_s >= 0 ? unix_s : unix_minute * 60;
   const Civil l = civil_from_unix(local_from_utc(utc));
   // Show battery (0.9.23): the icon sits at y 11..32 top right (0.9.29), so the big digits start
   // lower; in time + Y2038 they are also shorter (150 -> 140 px) to keep the lines below.
@@ -175,10 +199,15 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok) {
       big_time(c, l, bat ? 36 : 16, bat ? 140 : 150);
       date_line(buf, sizeof buf, l, utc, false);  // AM / PM sits under the time
       draw::text_centered(c, buf, 200, draw::FONT_SMALL);
-      snprintf(buf, sizeof buf, "0x%08lX", (unsigned long)(uint32_t)utc);
-      draw::text_centered(c, buf, 242, draw::FONT_MED);
-      y2038_line(buf, sizeof buf, utc);
-      draw::text_centered(c, buf, 272, draw::FONT_SMALL);
+      // D107: one line, the date line's size: "0x6953B2C0  4,043d to go".
+      if (utc <= Y2038) {
+        char cd[24];
+        countdown(cd, sizeof cd, utc);
+        snprintf(buf, sizeof buf, "0x%08lX  %s", (unsigned long)(uint32_t)utc, cd);
+      } else {
+        y2038_line(buf, sizeof buf, utc);
+      }
+      draw::text_centered(c, buf, 240, draw::FONT_SMALL);
       break;
     }
     default: {  // Y2038 big, time small
@@ -367,21 +396,25 @@ class ClockMode : public Mode {
       gear_shown_ = false;
       redraw = true;
     }
-    if (now_ms - last_poll_ >= 1000 || last_minute_ == -1) {
+    // D107: in the countdown's last hour the face shows seconds: poll 5 times a second and
+    // redraw when the second changes.
+    const bool fast = final_hour();
+    if (now_ms - last_poll_ >= (fast ? 200u : 1000u) || last_minute_ == -1) {
       last_poll_ = now_ms;
-      int64_t prev = last_minute_;
+      int64_t prev = last_minute_, prev_s = last_s_;
       read_time();
       if (last_minute_ != prev) {
         hour_changed_ = prev >= 0 && last_minute_ >= 0 && last_minute_ / 60 != prev / 60;
         redraw |= page_ == Page::Face;
       }
+      if (fast && last_s_ != prev_s && settings().clock_display % 4) redraw |= page_ == Page::Face;
     }
     return redraw;
   }
   void render(GFXcanvas1& c) override {
     switch (page_) {
       case Page::Face:
-        face(c, last_minute_, last_minute_ >= 0);
+        face(c, last_minute_, last_minute_ >= 0, final_hour() ? last_s_ : -1);
         if (settings().clock_battery) {  // D032 icon, top right (Clock settings > Show battery)
           BatteryLevel b = power_battery_level();
           draw::battery_icon(c, b.pct, b.usb, b.full, power_battery_low());
@@ -498,8 +531,16 @@ class ClockMode : public Mode {
 
   void read_time() {
     int64_t t;
-    last_minute_ = rtc_read_unix(t) && rtc_time_valid() ? t / 60 : -2;
+    const bool ok = rtc_read_unix(t) && rtc_time_valid();
+    last_minute_ = ok ? t / 60 : -2;
+    last_s_ = ok ? t : -1;
   }
+  bool final_hour() const { return last_s_ >= 0 && clock_y2038_final_hour(last_s_); }
+ public:
+  // D107: never standby in the countdown's last hour.
+  uint32_t idle_timeout_ms() const override { return final_hour() ? UINT32_MAX : Mode::idle_timeout_ms(); }
+ private:
+  int64_t last_s_ = -1;
   uint8_t pop_count() const {
     return pop_ == Pop::Display ? 4 : pop_ == Pop::Zone ? TZ_ZONE_COUNT : TZ_LABEL_COUNT;
   }
@@ -627,6 +668,8 @@ void clock_render_test(GFXcanvas1& c, const char* t) {
   draw::text_centered(c, "Mon 14 Dec 2026  UTC-6", 262, draw::FONT_SMALL);
   Serial.printf("[clock] test %s with the saved digit layout\n", t);
 }
+
+bool clock_y2038_final_hour(int64_t utc) { return utc <= Y2038 && Y2038 - utc < 3600; }
 
 void clock_render_standby(GFXcanvas1& c, int64_t unix_minute, bool battery_low, int8_t fill, bool usb) {
   draw::clear(c);

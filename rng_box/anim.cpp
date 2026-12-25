@@ -267,8 +267,12 @@ void rule_start(const Rule& r) {
   life::clear(geom, *cur);
   int x0 = 0, y0 = 0, w = geom.w, h = geom.h;
   if (r.blob) {  // never bigger than the grid (16 px cells: 25 x 18)
-    w = r.blob < geom.w ? r.blob : geom.w;
-    h = r.blob < geom.h ? r.blob : geom.h;
+    // D109: Maze rule's patch shrinks with the cell size (24 cells at 2 px, 12 at 4 px, 6 at
+    // 8 px, 4 at 16 px), so bigger cells keep room to grow; Seeds keeps its 8 x 8.
+    int blob = r.blob;
+    if (ri == 2) { blob = r.blob * 2 / geom.px; if (blob < 4) blob = 4; }
+    w = blob < geom.w ? blob : geom.w;
+    h = blob < geom.h ? blob : geom.h;
     x0 = (geom.w - w) / 2;
     y0 = (geom.h - h) / 2;
   }
