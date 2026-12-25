@@ -101,7 +101,7 @@ uint16_t vsys_mv() { return (uint16_t)lroundf(power_vsys_volts() * 1000.0f); }
 
 class LatchMode : public Mode {
  public:
-  const char* title() const override { return "Wake latch circuit test"; }
+  const char* title() const override { return "Wake circuit test"; }
 
   void enter() override {
     load();
@@ -162,7 +162,7 @@ class LatchMode : public Mode {
   void render(GFXcanvas1& c) override {
     char b[64];
     c.setTextWrap(false);
-    draw::title(c, "Wake latch circuit test");  // D112
+    draw::title(c, "Wake circuit test");  // D112, D116
     if (arm_) {
       snprintf(b, sizeof b, "%s test", KIND_NAME[kind_]);
       draw::text_at(c, b, 14, 84, draw::FONT_MED);
