@@ -28,7 +28,7 @@ Grid g_a, g_b, g_c;  // current, previous, the one before (period 2 check)
 
 class DemoMode : public Mode {
  public:
-  const char* title() const override { return "Demos"; }
+  const char* title() const override { return "Hard coded demos"; }
 
   void enter() override {
     playing_ = false;
@@ -84,7 +84,7 @@ class DemoMode : public Mode {
       const char* items[TOTAL];
       for (uint8_t i = 0; i < LIFE_DEMO_COUNT; i++) items[i] = LIFE_DEMOS[i].title;
       items[XMAS_ROW] = anim::title(6);
-      draw::menu_page(c, "Demos", items, TOTAL, sel_);
+      draw::menu_page(c, "Hard coded demos", items, TOTAL, sel_);  // D113
       return;
     }
     if (sel_ == XMAS_ROW) { anim::render(6, c); return; }
