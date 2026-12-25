@@ -196,9 +196,11 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok, int64_t unix_s = -1)
       break;
     }
     case 2: {  // time big, Y2038 small
-      big_time(c, l, bat ? 36 : 16, bat ? 140 : 150);
+      // D114: the digits as big as the time-only face (170 px with the battery icon), the
+      // two text rows at the bottom of the screen.
+      big_time(c, l, bat ? 38 : 20, bat ? 170 : 180);
       date_line(buf, sizeof buf, l, utc, false);  // AM / PM sits under the time
-      draw::text_centered(c, buf, 200, draw::FONT_SMALL);
+      draw::text_centered(c, buf, 254, draw::FONT_SMALL);
       // D107: one line, the date line's size: "0x6953B2C0  4,043d to go".
       if (utc <= Y2038) {
         char cd[24];
@@ -207,7 +209,7 @@ void face(GFXcanvas1& c, int64_t unix_minute, bool time_ok, int64_t unix_s = -1)
       } else {
         y2038_line(buf, sizeof buf, utc);
       }
-      draw::text_centered(c, buf, 240, draw::FONT_SMALL);
+      draw::text_centered(c, buf, 288, draw::FONT_SMALL);
       break;
     }
     default: {  // Y2038 big, time small
