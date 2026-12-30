@@ -2,6 +2,8 @@
 // Internal pull-ups, active low. Prints every raw change (no debounce, so contact bounce
 // shows up as extra lines) and decodes the KY-040 quadrature into a step count.
 // Pins: ENC CLK GP21, ENC DT GP20, ENC SW GP19, Generate GP22, Back GP13.
+// Gift carrier (unit 2): the KY-040 + comes from GP18 (D053), and HOLD (GP26, D025) is driven
+// high so the latch keeps the board on with no button or jumper held (needed to test Back).
 #include <Arduino.h>
 #include <bench_clear.h>  // hold Generate 5 s: clear the screen to white
 
@@ -17,6 +19,8 @@ static long bad = 0;       // impossible quadrature jumps (both lines changed at
 static uint8_t quad() { return (digitalRead(21) << 1) | digitalRead(20); }
 
 void setup() {
+  pinMode(26, OUTPUT); digitalWrite(26, HIGH);  // HOLD: keep the latch on
+  pinMode(18, OUTPUT); digitalWrite(18, HIGH);  // encoder power (D053)
   Serial.begin(115200);
   for (uint32_t t0 = millis(); !Serial && millis() - t0 < 5000;) delay(10);
   for (int i = 0; i < N; i++) { pinMode(INS[i].pin, INPUT_PULLUP); }
