@@ -1,8 +1,10 @@
 // panel_cycle_test (bench tool, carrier pins, Q56): grey that builds up over many partial refreshes
-// and shutdowns. Each test runs by itself: clean the panel, then 20 cycles of about 8 s, then stop with
+// and shutdowns. Each test runs by itself: clean the panel, then 20 cycles, then stop with
 // the power on and a freshly driven white patch in the corner to compare the background with.
-//   1 lines low, power cut each cycle (rng_box 1.0.1)    2 lines floating, power cut each cycle
-//   3 power stays on: the same 20 partials, no shutdown   4 20 shutdowns, no refresh (lines low)
+// SET 1 (2026-12-31, unit 2, brightness from photos against the clean patch; test 3's sign is the normal one):
+//   lines low, refresh + shutdown 7 to 11% darker; lines floating, same, about 4% darker; refresh only,
+//   power on, 2 to 5% lighter; shutdown only 0 to 3% lighter. So it takes a refresh AND a shutdown.
+// SET 2: is it the time between the refresh and the cut, or between power-on and the refresh?
 // When a test has finished: stick click = next, Back = repeat, Action = start again at 1.
 // The DS3231's alarm 1 wakes the box. Test and cycle number sit in its alarm 2 registers, which rng_box
 // sets again itself; nothing is written to flash.
@@ -16,17 +18,26 @@
 
 constexpr int PIN_CS = 1, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 0, PIN_SCK = 2, PIN_MOSI = 3;
 constexpr int PIN_HOLD = 26, PIN_BACK = 13, PIN_ACT = 22, PIN_SW = 19, PIN_ENC_PWR = 18, W = 400, H = 300;
-constexpr int CYCLES = 20, PERIOD_S = 8;
-constexpr uint8_t RTC = 0x68, MAGIC = 0x5D;
+constexpr int SET = 2;
+constexpr int CYCLES = 20, PERIOD_S = SET == 1 ? 8 : 12;
+constexpr uint8_t RTC = 0x68, MAGIC = 0x5E;
 
-struct Test { const char *a, *b; bool cut, floating, refresh; };
-const Test TESTS[] = {
+struct Test { const char *a, *b; bool cut, floating, refresh; int wait_before = 0, wait_after = 0; };
+const Test SET1[] = {
   {"lines LOW", "refresh + shutdown", true, false, true},
   {"lines FLOATING", "refresh + shutdown", true, true, true},
   {"power stays on", "refresh only", false, false, true},
   {"lines LOW", "shutdown only", true, false, false},
 };
-constexpr int N = sizeof TESTS / sizeof TESTS[0];
+const Test SET2[] = {  // waits in ms
+  {"FLOATING, no wait", "refresh + shutdown", true, true, true},
+  {"FLOATING", "wait 5 s, then cut", true, true, true, 0, 5000},
+  {"FLOATING", "wait 3 s, then draw", true, true, true, 3000, 0},
+  {"LOW", "wait 5 s, then cut", true, false, true, 0, 5000},
+};
+const Test* const TESTS = SET == 1 ? SET1 : SET2;
+constexpr int N = 4;
+static_assert(sizeof SET1 / sizeof(Test) == N && sizeof SET2 / sizeof(Test) == N);
 
 GxEPD2_420_GDEY042T81 epd(PIN_CS, PIN_DC, PIN_RST, PIN_BUSY);
 GFXcanvas1 before(W, H), after(W, H);
@@ -111,11 +122,13 @@ void one_cycle() {
   const Test& t = TESTS[test];
   alarm_in(PERIOD_S);
   if (t.refresh) {
+    delay(t.wait_before);
     render(before, cycle); render(after, cycle + 1);
     panel_begin(); partial(before, after); epd.hibernate();
   }
   cycle++; save();
   Serial.printf("test %d cycle %d\n", test + 1, cycle);
+  delay(t.wait_after);
   if (t.cut) {
     Serial.flush();
     lines_release(t.floating);
