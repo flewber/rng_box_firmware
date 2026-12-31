@@ -29,7 +29,7 @@ uint32_t id_hash(const Geom& g, const Grid& a);  // FNV-1a over the cells and th
 inline bool cell(const Grid& a, int x, int y) { return a.r[y][x >> 5] >> (x & 31) & 1; }
 inline void flip(Grid& a, int x, int y) { a.r[y][x >> 5] ^= 1u << (x & 31); }
 
-// Fills a grid with TRNG bits (50% density, one bit per cell), spread over many calls.
+// Fills a grid with TRNG bits from the queue (50% density, one bit per cell), spread over many calls.
 class Filler {
  public:
   void begin(const Geom& g, Grid* dst);
@@ -37,8 +37,6 @@ class Filler {
   bool done() const { return done_; }
   bool active() const { return dst_ != nullptr; }
   void cancel() { dst_ = nullptr; done_ = false; }
-  // The grid was filled elsewhere (read back from flash): mark it complete.
-  void mark_done(const Geom& g, Grid* dst) { g_ = g; dst_ = dst; done_ = true; }
   uint32_t percent() const;
 
  private:

@@ -98,7 +98,7 @@ bool Filler::run(uint32_t budget_ms) {
   while (millis() - t0 < budget_ms) {
     bool last = word_ == g_.wpr - 1;
     // One TRNG bit per cell (50% density); the last word only draws the bits it needs.
-    dst_->r[row_][word_] = last && last_bits < 32 ? trng_bits(last_bits) & last_mask : trng_u32();
+    dst_->r[row_][word_] = last && last_bits < 32 ? trng_q_bits(last_bits) & last_mask : trng_q_u32();
     if (++word_ == g_.wpr) {
       word_ = 0;
       if (++row_ == g_.h) { done_ = true; break; }

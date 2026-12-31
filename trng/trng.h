@@ -94,6 +94,33 @@ void trng_fill(uint32_t *dst, size_t n_words);
 // returns 0 without drawing.
 uint32_t trng_uniform(uint32_t n);
 
+// Forget every bit drawn earlier but not used yet, so the next trng_u32 / trng_bits /
+// trng_uniform starts a new block: the result cannot exist before the call (D122).
+void trng_fresh();
+
+// ---------- the queue (D122): bulk bits for the simulations ----------
+// A first in, first out store of 2^18 checked bits, filled by the TRNG interrupt whenever it is
+// not full, so it fills while the CPU waits (a panel update, for example). Oldest bits go
+// first; each bit is handed out once and its place is then set to zero. Full means stop:
+// nothing is overwritten. The calls above never use it and may be mixed in freely: they
+// pause the filling for the block they need.
+constexpr uint32_t TRNG_QUEUE_WORDS = 1u << 13;  // x 32 bits = 2^18
+void trng_queue_fill(bool on);     // start or stop filling; call from the core that draws
+void trng_queue_service();         // call often from the main loop: timeouts and faults
+uint32_t trng_queue_level();       // words ready
+bool trng_queue_filling();
+// As trng_u32, trng_bits and trng_uniform, from the queue. If it is empty they draw a new
+// block at once, so they always return, just more slowly.
+uint32_t trng_q_u32();
+uint32_t trng_q_bits(unsigned k);
+uint32_t trng_q_uniform(uint32_t n);
+// For keeping it over a power-off. Take removes up to n words (oldest first) and returns how
+// many; put appends (false if they do not fit). Clear forgets everything.
+uint32_t trng_queue_take(uint32_t* dst, uint32_t n);
+bool trng_queue_put(const uint32_t* src, uint32_t n);
+void trng_queue_clear();
+uint32_t trng_queue_peek(uint32_t i);  // bench statistics only: word i from the oldest, not removed
+
 // Counters since boot, for the bench and the stats card.
 trng_stats_t trng_get_stats();
 

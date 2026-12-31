@@ -96,6 +96,7 @@ class RngMode : public Mode {
   }
   void generate() override {
     cleanup_check_ = cleanup_now_ = cleanup_used_ = false;
+    trng_fresh();  // D122: drawn now, never from bits stored earlier
     switch (id_) {
       case ModeId::Coin: {
         const uint32_t prev = a_;

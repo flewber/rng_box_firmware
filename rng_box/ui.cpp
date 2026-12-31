@@ -8,6 +8,8 @@
 #include "rtc.h"
 #include "settings.h"
 #include "timeutil.h"
+#include "trng_store.h"
+#include <trng.h>
 #include "unlock.h"
 #include "welcome.h"
 
@@ -65,7 +67,7 @@ bool rng_locked(uint8_t i) {
 // locked; Developer mode is a LOCKED row until the last code; the bench rows and "Convert
 // to locked demo mode" only with developer mode on (D031).
 enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_STANDBY_AFTER, SET_STANDBY_FULL, SET_FLIP_ANIM, SET_UNLOCK, SET_STORAGE,
-                              SET_ABOUT, SET_DEVELOPER, SET_DIAL, SET_SETTLE, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_RELOCK,
+                              SET_ABOUT, SET_DEVELOPER, SET_DIAL, SET_SETTLE, SET_QUEUE, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_RELOCK,
                               SET_RESTORE, SET_COUNT };  // D100: SET_RESTORE listed after Storage
 uint8_t settings_rows(uint8_t* rows) {
   uint8_t n = 0;
@@ -165,6 +167,7 @@ void restore_panel(uint32_t tag) {
 // The standby frame is on the panel and panel_tag describes it.
 void sleep_now(bool minute_alarm) {
   settings_save();  // no-op unless something changed
+  trng_store_sleep();  // D122: nothing on a clock minute, which never starts the queue
   if (!power_usb_present()) display_settle();  // before the switch-off mark, which starts a 2 s window
   if (rtc_ok) {
     rtc_scratch_write(panel_tag);
@@ -248,6 +251,7 @@ void enter_standby() {
 // D015 storage: all-white screen, no alarm, power off. D060: clear = false keeps a static
 // standby frame instead (still no alarm, so the box stays off until a button).
 void enter_storage(bool clear = true) {
+  trng_store_drop();
   storage_open = false;
   picker_open = false;
   after_open = false;
@@ -287,6 +291,7 @@ void render_empty(GFXcanvas1& c) {
 }
 
 void enter_empty() {
+  trng_store_drop();
   render_empty(display_canvas());
   display_present(Refresh::Full);
   pending_hint = Refresh::Auto;
@@ -411,6 +416,7 @@ bool controls_event(Event e) {
 
 void wake(WakeSource w) {
   phase = Phase::Awake;
+  trng_store_wake();  // D122
   last_input_ms = millis();
   if (rtc_ok) {
     rtc_scratch_write(0);  // panel content unknown if power is lost while awake
@@ -855,6 +861,11 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_FLIP_ANIM], 44, "RNG flip animations: %s", s.flip_anim ? "true" : "false");
       snprintf(lines[SET_DIAL], 44, "%cDial direction: %s", draw::DEV, s.dial_reversed ? "reversed" : "normal");
       snprintf(lines[SET_SETTLE], 44, "%cWait before power off: %s", draw::DEV, SETTLE_NAMES[settle_idx(s.settle_code)]);
+      {  // D122: how full the queue is, and rejected blocks since power-on; a click redraws
+        const trng_stats_t ts = trng_get_stats();
+        snprintf(lines[SET_QUEUE], 44, "%cRandom queue: %lu%%, %lu bad", draw::DEV,
+                 (unsigned long)((trng_queue_level() + 5) * 100 / TRNG_QUEUE_WORDS), (unsigned long)ts.blocks_failed);
+      }
       snprintf(lines[SET_UNLOCK], 44, "Enter unlock code");
       snprintf(lines[SET_DEVELOPER], 44, "%cDeveloper mode: %s", draw::DEV, s.developer ? "true" : "false");
       snprintf(lines[SET_RELOCK], 44, "%cEnter locked mode", draw::DEV);
@@ -990,6 +1001,7 @@ void ui_boot(WakeSource w, uint32_t tag, bool rtc_ok_) {
 //               first-use welcome armed (D054)
 //   W           0.9.54 watchdog test: hang with interrupts off; the chip must reboot within 8 s
 //   T<unix>     0.9.61: set the RTC to this Unix time (UTC), e.g. from a synced laptop clock
+//   Q           D122: random queue level, block counts and byte statistics (no bits printed)
 //   E           T040: show the battery empty page (preview only: stays awake, next input redraws)
 // All of them work only with developer mode on (D031); otherwise input is read and dropped.
 static Event serial_debug() {
@@ -1032,6 +1044,26 @@ static Event serial_debug() {
         const uint32_t t0 = millis();
         display_present(Refresh::NoFull);
         Serial.printf("[grey] partial on top %lu ms\n", (unsigned long)(millis() - t0));
+        break;
+      }
+      case 'Q': {  // D122: state of the random queue, and a byte count over what is in it
+        const trng_stats_t ts = trng_get_stats();
+        const uint32_t n = trng_queue_level();
+        static uint32_t bins[256];
+        memset(bins, 0, sizeof bins);
+        uint32_t ones = 0;
+        for (uint32_t i = 0; i < n; i++) {
+          const uint32_t w = trng_queue_peek(i);
+          ones += __builtin_popcount(w);
+          for (int k = 0; k < 4; k++) bins[w >> (8 * k) & 255]++;
+        }
+        const float e = n * 4 / 256.0f;
+        float chi = 0;
+        for (int i = 0; n && i < 256; i++) chi += (bins[i] - e) * (bins[i] - e) / e;
+        Serial.printf("[trng] queue %lu of %lu words, %s; blocks ok %lu, bad %lu, faults %lu; ones %.3f%%, bytes chi2 %.1f (expect 255, sd 23); t %lu ms\n",
+                      (unsigned long)n, (unsigned long)TRNG_QUEUE_WORDS, trng_queue_filling() ? "filling" : "idle",
+                      (unsigned long)ts.blocks_ok, (unsigned long)ts.blocks_failed, (unsigned long)ts.faults,
+                      n ? 100.0f * ones / (n * 32) : 0.0f, chi, (unsigned long)millis());
         break;
       }
       case 'E':
@@ -1094,6 +1126,7 @@ static Event serial_debug() {
 }
 
 void ui_loop() {
+  trng_queue_service();  // D122
   if (phase == Phase::Standby) {
     // Screenshots work in standby. An injected Action wakes like the Action button;
     // any other injected input wakes like the dial.

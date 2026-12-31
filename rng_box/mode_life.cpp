@@ -2,9 +2,9 @@
 // loop round (torus) unless "Loop borders" is off, then cells past the edge are dead.
 // - Cells: 1, 2, 4, 8 or 16 px (D017); every cell of a new grid is one TRNG bit, so the
 //   starting density is 50% (Q17 still open) and there is no PRNG anywhere (D019).
-// - The next starting grid is drawn from the TRNG in the background as soon as a run
-//   starts (D020). It is written to flash when Life is left (a 1 px grid takes about 14 s
-//   to draw at the TRNG's 8.5 kbit/s, T020), read back and deleted on the next start.
+// - The bits come from the shared queue (D122, trng.h), which holds two 1 px grids and refills in
+//   the background, so a run normally starts at once. If the queue runs short, the rest is
+//   drawn while a progress bar shows (up to 14 s at 1 px, T020).
 // - End detection: Brent's algorithm on a look-ahead copy finds the first generation of
 //   the final loop (mu) and its period (lambda), comparing whole grids (D021). The shown
 //   run ends when it reaches mu: then a new run starts (setting), after the optional
@@ -29,11 +29,11 @@ namespace {
 using namespace life;
 
 constexpr uint32_t OVERLAY_MS = 8000, CARD_MS = 20000;
-constexpr uint32_t LOOK_BUDGET_MS = 35, FILL_BUDGET_MS = 35, SEED_BUDGET_MS = 400;
+constexpr uint32_t LOOK_BUDGET_MS = 35, SEED_BUDGET_MS = 400;
 const uint8_t SIZES[5] = {1, 2, 4, 8, 16};
 constexpr uint32_t SLOT_MAGIC = 0x4546494C;  // "LIFE"
 
-Grid g_cur, g_spare, g_start, g_next;
+Grid g_cur, g_spare, g_start;
 
 // reserved[0]: 1 = dead edges, 0 = borders loop (all slots saved before 0.6.0 have 0).
 struct SlotHeader { uint32_t magic; uint8_t version, px, reserved[2]; uint16_t w, h; };
@@ -61,7 +61,7 @@ bool fs_ready() {
   return ok;
 }
 
-void slot_path(char* out, size_t n, int slot) { snprintf(out, n, slot < 0 ? "/life_next.bin" : "/life_%X.bin", slot & 15); }
+void slot_path(char* out, size_t n, int slot) { snprintf(out, n, "/life_%X.bin", slot & 15); }
 
 bool grid_save(int slot, const Geom& g, const Grid& a) {
   if (!fs_ready()) return false;
@@ -117,13 +117,10 @@ class LifeMode : public Mode {
       pending_slot_ = -1;
       if (start_from_slot(s)) return;
     }
-    if (!next_.done()) restore_next();
     new_run();
   }
 
   void leave() override {
-    // D020: keep a finished prefetch across power-off (written once, on leaving).
-    if (next_.done() && !next_saved_) next_saved_ = grid_save(-1, geom_, g_next);
     settings_save();
   }
 
@@ -248,7 +245,6 @@ class LifeMode : public Mode {
   // Background work between screen updates: look-ahead, then the next grid.
   void background() {
     if (!flips_) finder_.run(LOOK_BUDGET_MS);  // a flipped run never ends: no look-ahead
-    if (next_.active() && !next_.done()) next_.run(FILL_BUDGET_MS);
     trace_finder();
   }
 
@@ -285,18 +281,9 @@ class LifeMode : public Mode {
                   (unsigned long)finder_.steps(), (unsigned long)finder_.mu(), (unsigned long)finder_.lambda());
   }
 
-  // Start a run from the prefetched grid if it is ready, else draw one now (with a
-  // progress screen for the big sizes).
+  // Draw a new grid from the queue; a progress screen if that takes a while.
   void new_run() {
     geom_ = life_geom(settings().life_cell_px);
-    if (next_.done() && next_geom_px_ == geom_.px) {
-      copy(geom_, g_start, g_next);
-      next_.cancel();
-      next_saved_ = false;
-      begin_run();
-      return;
-    }
-    next_.cancel();
     seed_.begin(geom_, &g_start);
     page_ = Page::Seeding;
     if (seed_.run(SEED_BUDGET_MS)) begin_run();
@@ -314,11 +301,6 @@ class LifeMode : public Mode {
     flip_acc_ = 0;
     last_state_ = LoopFinder::State::Idle;
     finder_.begin(geom_, &g_start);
-    if (!next_.done() || next_geom_px_ != geom_.px) {  // D020: prefetch the next one now
-      next_.begin(geom_, &g_next);
-      next_geom_px_ = geom_.px;
-      next_saved_ = false;
-    }
     page_ = Page::Run;
     full_next_ = true;
   }
@@ -333,19 +315,6 @@ class LifeMode : public Mode {
     Serial.printf("[life] loaded slot %X: %d px, %s\n", slot & 15, px, dead ? "dead edges" : "looped borders");
     begin_run();
     return true;
-  }
-
-  void restore_next() {
-    Grid* tmp = &g_next;
-    int px = grid_load(-1, tmp);
-    if (!px) return;
-    char p[20];
-    slot_path(p, sizeof p, -1);
-    LittleFS.remove(p);  // a random grid is used once, never replayed by accident
-    if (px != geom_.px) return;
-    next_.mark_done(geom_for(px), &g_next);
-    next_geom_px_ = px;
-    next_saved_ = false;
   }
 
   bool settings_event(Event e) {
@@ -504,9 +473,7 @@ class LifeMode : public Mode {
 
   Geom geom_ = geom_for(4);
   Page page_ = Page::Run;
-  Filler seed_, next_;
-  int next_geom_px_ = 0;
-  bool next_saved_ = false;
+  Filler seed_;
   LoopFinder finder_;
   uint32_t gen_ = 0, pop_ = 0, peak_ = 0, peak_gen_ = 0, id_ = 0;
   uint32_t overlay_until_ = 0, last_input_ = 0, card_since_ = 0;

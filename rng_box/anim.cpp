@@ -138,7 +138,7 @@ void xmas_seed(life::Grid& g) {  // a 50% TRNG band, 2 cells wide, round the pla
     for (int x = px0 - 2; x < px0 + pw + 2; x++) {
       if (x >= px0 && x < px0 + pw && y >= py0 && y < py0 + ph) continue;
       if (x < 0 || y < 0 || x >= geom.w || y >= geom.h) continue;
-      if (trng_bits(1)) g.r[y][x >> 5] |= 1u << (x & 31);
+      if (trng_q_bits(1)) g.r[y][x >> 5] |= 1u << (x & 31);
     }
 }
 
@@ -163,7 +163,7 @@ bool ticker_frame() {
   tk_last_ms = millis();
   // D075: a run of moves the same way grows by the multiplier each time (capped so a very
   // long run at 2x cannot overflow; 2^20 steps is already far off any useful scale).
-  const int8_t d = trng_bits(1) ? 1 : -1;
+  const int8_t d = trng_q_bits(1) ? 1 : -1;
   tk_run = d == tk_dir && tk_run < 20 ? tk_run + 1 : (d == tk_dir ? tk_run : 1);
   tk_dir = d;
   const uint8_t mi = settings().ticker_mult < TICKER_MULT_COUNT ? settings().ticker_mult : 0;
@@ -278,7 +278,7 @@ void rule_start(const Rule& r) {
   }
   for (int y = y0; y < y0 + h; y++)
     for (int x = x0; x < x0 + w; x++)
-      if (trng_bits(1)) cur->r[y][x >> 5] |= 1u << (x & 31);
+      if (trng_q_bits(1)) cur->r[y][x >> 5] |= 1u << (x & 31);
   count = 0;
   done_at = 0;
 }
@@ -290,7 +290,7 @@ bool rule_frame() {
   if (xmas()) xmas_apply(*cur);
   const uint16_t per128 = xmas() ? 0 : LIFE_FLIP_PER128[settings().sim_flip_idx[rule_index(*rule)]];
   for (flip_acc += per128; flip_acc >= 128; flip_acc -= 128, flips++) {  // as Life's Random flips
-    const int x = (int)trng_uniform(geom.w), y = (int)trng_uniform(geom.h);
+    const int x = (int)trng_q_uniform(geom.w), y = (int)trng_q_uniform(geom.h);
     cur->r[y][x >> 5] ^= 1u << (x & 31);
   }
   if (flips) { count++; return true; }  // flipped: no end detection
@@ -341,7 +341,7 @@ bool touches(int x, int y) {
 void dla_spawn() {  // a random on-screen point on the circle crad + 4, not next to the crystal
   float r = crad + 4;
   for (int tries = 0; tries < 64; tries++) {
-    float a = trng_uniform(3600) * (6.2831853f / 3600);
+    float a = trng_q_uniform(3600) * (6.2831853f / 3600);
     wx = (int16_t)lroundf(CX + r * cosf(a));
     wy = (int16_t)lroundf(CY + r * sinf(a));
     if (wx >= 0 && wy >= 0 && wx < CW && wy < CH && !touches(wx, wy)) { walker = true; return; }
@@ -364,7 +364,7 @@ bool dla_frame() {
   bool grew = false;
   for (int s = 0; s < DLA_STEPS; s++) {
     if (!walker) { dla_spawn(); if (!walker) break; }
-    uint8_t d = trng_bits(2);
+    uint8_t d = trng_q_bits(2);
     int len = (int)(c_dist(wx, wy) - crad) - 2;
     if (len < 1) len = 1;
     int nx = wx + DX[d] * len, ny = wy + DY[d] * len;
@@ -419,7 +419,7 @@ int unit(int mx, int my) { return (2 * my + 1) * UW + 2 * mx + 1; }
 void maze_start() {
   maze_geometry();
   memset(st, 1, UW * UH);
-  int m = trng_uniform(MW * MH);
+  int m = trng_q_uniform(MW * MH);
   st[unit(m % MW, m / MW)] = 0;
   q[0] = m;
   sp = 1;
@@ -444,7 +444,7 @@ bool maze_frame() {
         if (nx >= 0 && ny >= 0 && nx < MW && ny < MH && st[unit(nx, ny)] == 1) opts[n++] = d;
       }
       if (!n) { sp--; continue; }
-      uint8_t d = opts[trng_uniform(n)];
+      uint8_t d = opts[trng_q_uniform(n)];
       int nx = mx + DX[d], ny = my + DY[d];
       st[unit(mx, my) + DY[d] * UW + DX[d]] = 0;  // the wall between
       st[unit(nx, ny)] = 0;
@@ -515,7 +515,7 @@ void fire_walls() {
 
 void fire_strike() {
   for (int t = 0; t < 30; t++) {  // a few tries to hit a tree
-    int i = trng_uniform(FW * FH);
+    int i = trng_q_uniform(FW * FH);
     if (st[i] == 1) { st[i] = 2; return; }
   }
 }
@@ -529,8 +529,8 @@ void fire_strike() {
 // (90 regrowths per update in 7,500 cells), so the front comes back to fuel and goes round
 // again. If the fire ever dies out, a new run starts.
 void fire_loop_ignite() {
-  const int y = 28 + trng_uniform(8);  // rows 28-35: the gap (y+1 to y+3) stays beside the wall (rows 17-55)
-  const int x = 2 + trng_uniform(18);  // columns 2-19
+  const int y = 28 + trng_q_uniform(8);  // rows 28-35: the gap (y+1 to y+3) stays beside the wall (rows 17-55)
+  const int x = 2 + trng_q_uniform(18);  // columns 2-19
   for (int gy = y + 1; gy <= y + 3; gy++)
     for (int gx = 0; gx < 22; gx++) st[gy * FW + gx] = 0;
   st[(y - 1) * FW + x] = 1;  // a tree above the strike, so the front gets going
@@ -538,7 +538,7 @@ void fire_loop_ignite() {
 }
 
 void fire_start() {
-  for (int i = 0; i < FW * FH; i++) st[i] = trng_bits(2) != 0;  // 75% trees: dense enough for big fires
+  for (int i = 0; i < FW * FH; i++) st[i] = trng_q_bits(2) != 0;  // 75% trees: dense enough for big fires
   const Settings& s = settings();
   if (s.fire_firewall || s.fire_loop) fire_walls();
   fire_gen = 0;
@@ -575,7 +575,7 @@ bool fire_frame() {
     }
   }
   for (int k = 0; k < GROW_PER_FRAME; k++) {
-    int i = trng_uniform(FW * FH);
+    int i = trng_q_uniform(FW * FH);
     if (st[i] == 0) st[i] = 1;
   }
   if (strike && !settings().fire_loop) fire_strike();  // Induce loop fire: only the first strike
