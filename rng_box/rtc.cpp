@@ -36,13 +36,32 @@ int64_t days_from_civil(int y, unsigned m, unsigned d) {
 }
 }  // namespace
 
+// The DS3231 runs on from its coin cell when the latch cuts the power. Cut in the middle of a
+// read, it can hold SDA low and answer nothing until it gets the clocks it is waiting for.
+static void bus_clear() {
+  const int sda = cfg::PIN_RTC_SDA, scl = cfg::PIN_RTC_SCL;
+  auto low = [](int pin) { digitalWrite(pin, LOW); pinMode(pin, OUTPUT); digitalWrite(pin, LOW); delayMicroseconds(10); };
+  auto release = [](int pin) { pinMode(pin, INPUT_PULLUP); delayMicroseconds(10); };
+  release(sda);
+  release(scl);
+  for (int i = 0; i < 9 && digitalRead(sda) == LOW; i++) { low(scl); release(scl); }
+  low(scl); low(sda); release(scl); release(sda);  // a stop
+}
+
 bool rtc_begin() {
   Wire1.setSDA(cfg::PIN_RTC_SDA);
   Wire1.setSCL(cfg::PIN_RTC_SCL);
   Wire1.setClock(100000);  // as proven in rtc_check
-  Wire1.begin();
   uint8_t s;
-  return rd(REG_STAT, &s, 1);
+  for (int i = 0; i < 3; i++) {  // without the RTC the standby clock would stop
+    bus_clear();
+    Wire1.begin();
+    if (rd(REG_STAT, &s, 1)) return true;
+    Wire1.end();
+    delay(2);
+  }
+  Wire1.begin();
+  return false;
 }
 
 bool rtc_read_unix(int64_t& t) {

@@ -24,7 +24,7 @@ constexpr int PIN_CS = 1, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 0, PIN_SCK = 2, PI
 constexpr int PIN_HOLD = 26, PIN_BACK = 13, PIN_ACT = 22, PIN_SW = 19, PIN_ENC_PWR = 18, W = 400, H = 300;
 constexpr int SET = 3;
 constexpr int CYCLES = 20, PERIOD_S = SET == 1 ? 8 : 12;
-constexpr uint8_t RTC = 0x68, MAGIC = 0x62;
+constexpr uint8_t RTC = 0x68, MAGIC = 0x63;
 
 struct Test { const char *a, *b; bool cut, floating, refresh; int wait_before = 0, wait_after = 0; };
 const Test SET1[] = {
@@ -42,12 +42,13 @@ const Test SET2[] = {  // waits in ms
 const Test SET3[] = {
   {"LOW, wait 0.5 s", "refresh, wait, cut", true, false, true, 0, 500},
   {"LOW, wait 1 s", "refresh, wait, cut", true, false, true, 0, 1000},
+  {"LOW, wait 1.5 s", "refresh, wait, cut", true, false, true, 0, 1500},
   {"LOW, wait 2 s", "refresh, wait, cut", true, false, true, 0, 2000},
   {"LOW, wait 3 s", "refresh, wait, cut", true, false, true, 0, 3000},
 };
 const Test* const TESTS = SET == 1 ? SET1 : SET == 2 ? SET2 : SET3;
-constexpr int N = 4;
-static_assert(sizeof SET1 / sizeof(Test) == N && sizeof SET2 / sizeof(Test) == N && sizeof SET3 / sizeof(Test) == N);
+constexpr int N = SET == 3 ? 5 : 4;
+static_assert(sizeof SET1 / sizeof(Test) == 4 && sizeof SET2 / sizeof(Test) == 4 && sizeof SET3 / sizeof(Test) == 5);
 
 GxEPD2_420_GDEY042T81 epd(PIN_CS, PIN_DC, PIN_RST, PIN_BUSY);
 GFXcanvas1 before(W, H), after(W, H);

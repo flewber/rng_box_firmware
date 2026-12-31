@@ -125,6 +125,7 @@ bool power_battery_low() {
 void power_release() {
   if (cfg::STAY_ON_WITH_USB && power_usb_present()) return;
   Serial.flush();
+  display_settle();
   display_lines_low();  // Q56: keeps the image when the rail falls
   digitalWrite(cfg::PIN_HOLD, LOW);
   uint32_t t0 = millis();

@@ -163,6 +163,7 @@ void restore_panel(uint32_t tag) {
 // The standby frame is on the panel and panel_tag describes it.
 void sleep_now(bool minute_alarm) {
   settings_save();  // no-op unless something changed
+  if (!power_usb_present()) display_settle();  // before the switch-off mark, which starts a 2 s window
   if (rtc_ok) {
     rtc_scratch_write(panel_tag);
     rtc_set_minute_alarm(minute_alarm);

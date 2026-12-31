@@ -80,6 +80,8 @@ GFXcanvas1 next_frame(W, H), shown_frame(W, H);
 GFXcanvas1 grey_mask(W, H);
 bool shown_valid = false;
 uint32_t partials_since_full = 0;
+uint32_t updated_ms = 0;  // when the last update finished
+bool updated = false;
 }  // namespace
 
 void display_begin() {
@@ -91,6 +93,10 @@ void display_begin() {
   shown_frame.setRotation(cfg::SCREEN_ROTATION);
   grey_mask.setRotation(cfg::SCREEN_ROTATION);
   grey_mask.fillScreen(1);
+}
+
+void display_settle() {
+  while (updated && millis() - updated_ms < cfg::PANEL_SETTLE_MS) delay(5);
 }
 
 // Q56: with these lines still high while the latch cuts the 3.3 V rail, unit 2's whole panel
@@ -154,6 +160,8 @@ static bool present(Refresh hint) {
     partials_since_full++;
   }
   epd.hibernate();  // supply off at once: avoids the grey border ghost (T016)
+  updated_ms = millis();
+  updated = true;
   memcpy(shown_frame.getBuffer(), next_frame.getBuffer(), bytes);
   shown_valid = true;
   return full;

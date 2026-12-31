@@ -6,7 +6,7 @@
 
 namespace cfg {
 
-constexpr const char* FW_VERSION = "1.0.1";
+constexpr const char* FW_VERSION = "1.0.2";
 // T040 bench check of the battery empty page: true raises the empty threshold to 4.22 V VSYS
 // (about 97% on the T026 table; from a full charge, roughly 3 to 8 h of Life at ~25 mA), and
 // the page says TEST BUILD. Never ship it true.
@@ -46,6 +46,10 @@ constexpr int PIN_VSYS_ADC = 29;    // Pico 2: VSYS / 3
 
 // Timing.
 // Idle time before standby: Settings > Standby after (D045, settings.h), default 2 min.
+// Q56: a power cut right after a refresh greys the panel a little each time (2 to 13% over 20
+// cycles). With 0.5 s or more between them it stays white (panel_cycle_test, 2026-12-31); 1 s has margin.
+// Battery: about 1 s more at ~19 mA for each clock minute.
+constexpr uint32_t PANEL_SETTLE_MS = 1000;
 constexpr uint32_t LATCH_OFF_WAIT_MS = 5000;  // latch switch-off takes ~2 to 3 s (D014)
 // A boot with no visible wake this soon after the switch-off mark is a reboot during that
 // switch-off (rtc.h). Switch-off takes 0.1 to 3 s depending on R1/C1 (T037).

@@ -217,6 +217,7 @@ class LatchMode : public Mode {
   }
 
   void release() {
+    display_settle();
     int64_t t = 0;
     bool rtc = rtc_read_unix(t);
     g_st.pending = kind_;
