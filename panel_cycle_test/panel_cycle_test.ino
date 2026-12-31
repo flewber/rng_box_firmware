@@ -4,7 +4,11 @@
 // SET 1 (2026-12-31, unit 2, brightness from photos against the clean patch; test 3's sign is the normal one):
 //   lines low, refresh + shutdown 7 to 11% darker; lines floating, same, about 4% darker; refresh only,
 //   power on, 2 to 5% lighter; shutdown only 0 to 3% lighter. So it takes a refresh AND a shutdown.
-// SET 2: is it the time between the refresh and the cut, or between power-on and the refresh?
+// SET 2 results (same day, gaps between the squares against the squares; about +4% is what refreshes with the
+//   power on leave): floating, no wait -2% in one run and -13% in another; floating, 5 s after the refresh
+//   +4%; floating, 3 s before it +3%; low, 5 s after +3%. So a wait on either side stops the build-up.
+// SET 3: how short can the wait after the refresh be? Lines low, as in rng_box 1.0.1.
+// SET 2 asked: is it the time between the refresh and the cut, or between power-on and the refresh?
 // When a test has finished: stick click = next, Back = repeat, Action = start again at 1.
 // The DS3231's alarm 1 wakes the box. Test and cycle number sit in its alarm 2 registers, which rng_box
 // sets again itself; nothing is written to flash.
@@ -18,9 +22,9 @@
 
 constexpr int PIN_CS = 1, PIN_DC = 4, PIN_RST = 5, PIN_BUSY = 0, PIN_SCK = 2, PIN_MOSI = 3;
 constexpr int PIN_HOLD = 26, PIN_BACK = 13, PIN_ACT = 22, PIN_SW = 19, PIN_ENC_PWR = 18, W = 400, H = 300;
-constexpr int SET = 2;
+constexpr int SET = 3;
 constexpr int CYCLES = 20, PERIOD_S = SET == 1 ? 8 : 12;
-constexpr uint8_t RTC = 0x68, MAGIC = 0x5F;
+constexpr uint8_t RTC = 0x68, MAGIC = 0x62;
 
 struct Test { const char *a, *b; bool cut, floating, refresh; int wait_before = 0, wait_after = 0; };
 const Test SET1[] = {
@@ -35,9 +39,15 @@ const Test SET2[] = {  // waits in ms
   {"FLOATING", "wait 3 s, then draw", true, true, true, 3000, 0},
   {"LOW", "wait 5 s, then cut", true, false, true, 0, 5000},
 };
-const Test* const TESTS = SET == 1 ? SET1 : SET2;
+const Test SET3[] = {
+  {"LOW, wait 0.5 s", "refresh, wait, cut", true, false, true, 0, 500},
+  {"LOW, wait 1 s", "refresh, wait, cut", true, false, true, 0, 1000},
+  {"LOW, wait 2 s", "refresh, wait, cut", true, false, true, 0, 2000},
+  {"LOW, wait 3 s", "refresh, wait, cut", true, false, true, 0, 3000},
+};
+const Test* const TESTS = SET == 1 ? SET1 : SET == 2 ? SET2 : SET3;
 constexpr int N = 4;
-static_assert(sizeof SET1 / sizeof(Test) == N && sizeof SET2 / sizeof(Test) == N);
+static_assert(sizeof SET1 / sizeof(Test) == N && sizeof SET2 / sizeof(Test) == N && sizeof SET3 / sizeof(Test) == N);
 
 GxEPD2_420_GDEY042T81 epd(PIN_CS, PIN_DC, PIN_RST, PIN_BUSY);
 GFXcanvas1 before(W, H), after(W, H);
@@ -125,6 +135,12 @@ void finish() {  // done text, then drive a corner patch black and white again: 
   Serial.printf("test %d done\n", test + 1);
 }
 
+extern String bus_note;
+void say() {  // on USB: the boot report every 2 s
+  static uint32_t at = 0;
+  if (Serial && millis() - at > 2000) { at = millis(); Serial.printf("test %d cycle %d odd wakes %d | %s\n", test + 1, cycle, odd_wakes, bus_note.c_str()); }
+}
+
 void one_cycle() {
   const Test& t = TESTS[test];
   alarm_in(PERIOD_S);
@@ -139,9 +155,11 @@ void one_cycle() {
   if (t.cut) {
     Serial.flush();
     lines_release(t.floating);
-    digitalWrite(PIN_HOLD, LOW);  // the latch cuts the power about 1.3 s later; the alarm turns it on again
+    digitalWrite(PIN_HOLD, LOW);
+    for (int i = 0; i < 25; i++) { rp2040.wdt_reset(); delay(100); }  // no I2C while the power goes: see bus_recover
+    // the latch cuts the power about 1.3 s later; the alarm turns it on again
   }
-  while (!alarm_fired()) { rp2040.wdt_reset(); delay(20); }
+  while (!alarm_fired()) { rp2040.wdt_reset(); delay(20); say(); }
   digitalWrite(PIN_HOLD, HIGH);
   if (t.cut) digitalWrite(LED_BUILTIN, HIGH);  // still alive here: the latch did not cut the power
   alarm_off();
@@ -153,14 +171,30 @@ void wait_released() {  // the Action switch chatters: wait for 50 ms of quiet
   for (uint32_t t = millis(); millis() - t < 50;) if (low(PIN_ACT) || low(PIN_BACK) || low(PIN_SW)) { t = millis(); rp2040.wdt_reset(); }
 }
 
+// The DS3231 keeps running on its coin cell. If the 3.3 V rail goes away in the middle of a read, it can
+// hold SDA low from then on and no longer answers. Up to 9 clocks and a stop free it.
+String bus_note;
+void bus_recover() {
+  constexpr int SDA_PIN = 14, SCL_PIN = 15;
+  pinMode(SDA_PIN, INPUT_PULLUP); pinMode(SCL_PIN, INPUT_PULLUP); delayMicroseconds(50);
+  const bool sda = digitalRead(SDA_PIN), scl = digitalRead(SCL_PIN);
+  int n = 0;
+  auto pull = [](int pin, bool down) { if (down) { digitalWrite(pin, LOW); pinMode(pin, OUTPUT); digitalWrite(pin, LOW); } else pinMode(pin, INPUT_PULLUP); delayMicroseconds(10); };
+  while (!digitalRead(SDA_PIN) && n < 9) { pull(SCL_PIN, true); pull(SCL_PIN, false); n++; }
+  pull(SCL_PIN, true); pull(SDA_PIN, true); pull(SCL_PIN, false); pull(SDA_PIN, false);  // stop
+  bus_note = String("at boot SDA ") + sda + " SCL " + scl + ", " + n + " clocks, then SDA " + digitalRead(SDA_PIN);
+}
+
 void setup() {
   rp2040.wdt_begin(8300);  // a hang restarts the box, and the test carries on
   pinMode(PIN_HOLD, OUTPUT); digitalWrite(PIN_HOLD, HIGH);
   pinMode(PIN_ENC_PWR, OUTPUT); digitalWrite(PIN_ENC_PWR, HIGH);
   for (int pin : {PIN_BACK, PIN_ACT, PIN_SW}) pinMode(pin, INPUT_PULLUP);
   pinMode(LED_BUILTIN, OUTPUT);
+  bus_recover();
   Wire1.setSDA(14); Wire1.setSCL(15); Wire1.begin();
   Serial.begin(115200);
+  bus_note += String(", RTC status ") + rtc_get(0x0F) + " control " + rtc_get(0x0E) + " step " + rtc_get(0x0B) + " magic " + rtc_get(0x0C);
   const bool by_alarm = alarm_fired(), resume = rtc_get(0x0C) == MAGIC;
   alarm_off();
   if (resume) {  // carry on with the same test, whatever woke the box
@@ -177,7 +211,7 @@ void setup() {
 void loop() {
   if (cycle < CYCLES) { one_cycle(); return; }
   finish();
-  while (!low(PIN_ACT) && !low(PIN_BACK) && !low(PIN_SW)) { rp2040.wdt_reset(); delay(5); }
+  while (!low(PIN_ACT) && !low(PIN_BACK) && !low(PIN_SW)) { rp2040.wdt_reset(); delay(5); say(); }
   if (low(PIN_ACT)) test = 0; else if (low(PIN_SW)) test = (test + 1) % N;
   wait_released();
   start();
