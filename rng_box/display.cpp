@@ -93,6 +93,21 @@ void display_begin() {
   grey_mask.fillScreen(1);
 }
 
+// Q56: with these lines still high while the latch cuts the 3.3 V rail, unit 2's whole panel
+// turned grey. Held low (or floating) it keeps its image (panel_off_test round 2, 2026-12-31).
+void display_lines_low() {
+  for (int pin : {cfg::PIN_EPD_RST, cfg::PIN_EPD_CS, cfg::PIN_EPD_DC, cfg::PIN_EPD_SCK, cfg::PIN_EPD_MOSI}) {
+    gpio_init(pin);  // plain pin, output off, level 0
+    gpio_set_dir(pin, GPIO_OUT);
+  }
+}
+
+void display_lines_restore() {  // the box stayed on: the next update resets the panel first
+  for (int pin : {cfg::PIN_EPD_CS, cfg::PIN_EPD_DC, cfg::PIN_EPD_RST}) gpio_put(pin, 1);
+  gpio_set_function(cfg::PIN_EPD_SCK, GPIO_FUNC_SPI);
+  gpio_set_function(cfg::PIN_EPD_MOSI, GPIO_FUNC_SPI);
+}
+
 GFXcanvas1& display_canvas() { return next_frame; }
 GFXcanvas1& display_grey_mask() { return grey_mask; }
 GFXcanvas1& display_shown_canvas() { return shown_frame; }

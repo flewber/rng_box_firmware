@@ -1,4 +1,5 @@
 #include "power.h"
+#include "display.h"
 #include "settings.h"
 #include "config.h"
 
@@ -124,6 +125,7 @@ bool power_battery_low() {
 void power_release() {
   if (cfg::STAY_ON_WITH_USB && power_usb_present()) return;
   Serial.flush();
+  display_lines_low();  // Q56: keeps the image when the rail falls
   digitalWrite(cfg::PIN_HOLD, LOW);
   uint32_t t0 = millis();
   while (millis() - t0 < cfg::LATCH_OFF_WAIT_MS) delay(10);
@@ -131,4 +133,5 @@ void power_release() {
   // (RTC alarm, held button) is holding GATE low. Hold the rail again and let the
   // caller wait for a wake in software.
   digitalWrite(cfg::PIN_HOLD, HIGH);
+  display_lines_restore();
 }

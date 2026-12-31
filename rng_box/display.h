@@ -14,6 +14,10 @@ enum class Refresh : uint8_t {
 };
 
 void display_begin();
+// Just before the latch cuts the power, with the panel already hibernated: every line to the
+// panel low (Q56). Restore if the box turns out to stay on.
+void display_lines_low();
+void display_lines_restore();
 GFXcanvas1& display_canvas();  // render target for the next frame
 // Where draw::grey() drew grey on display_canvas() for the next frame (black = grey); a
 // full refresh draws those areas white and adds the grey with a partial right after.

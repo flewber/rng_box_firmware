@@ -5,7 +5,9 @@
 // ROUND 1 (2026-12-31, unit 2): power on, border 0x01 0x05 0x03 0x80 0xC0 fine, 0x00 and "supply on 1.5 s"
 //   a faint grey border, as on unit 1 (T016). Power cut: the whole panel greys whatever the border
 //   setting, with a 5 s wait, without sleep, and after a full refresh only. So the cut itself does it.
-// ROUND 2: what about the cut? The panel's signal lines (low, or floating), or how fast 3.3 V falls
+// ROUND 2 (2026-12-31, unit 2): lines low or floating: fine, power on and cut, fast and slow fall. Lines as
+//   rng_box left them (high): the whole panel greys, fast and slow fall. Fixed in rng_box 1.0.1.
+//   The question was: what about the cut? The panel's signal lines (low, or floating), or how fast 3.3 V falls
 //   ("slow fall": the Pico goes dormant first, so it drains the rail far more slowly).
 // Each test: fast full refresh, 2 s, one partial refresh, then the panel is switched off as named.
 // The test number survives the power cut in the RTC's unused alarm 2 registers (no flash writes);
