@@ -86,6 +86,7 @@ void sanitize(Settings& s) {
   if (s.oneinn_count_on > 1) s.oneinn_count_on = 0;
   if (s.dice_total_off > 1) s.dice_total_off = 0;
   if (s.dice_count_on > 1) s.dice_count_on = 0;
+  if (s.settle_code >= SETTLE_COUNT) s.settle_code = 0;
   if (s.bat_empty_code < BAT_EMPTY_MIN || s.bat_empty_code > BAT_EMPTY_MAX) s.bat_empty_code = 0;
   if (s.bat_warn_code < BAT_WARN_MIN || s.bat_warn_code > BAT_WARN_MAX) s.bat_warn_code = 0;
   if (s.maze_px != 0 && s.maze_px != 2 && s.maze_px != 4 && s.maze_px != 8 && s.maze_px != 16) s.maze_px = 0;
@@ -114,6 +115,7 @@ void settings_defaults(Settings& s) {
   s.standby = StandbyStyle::Clock;     // kept (D027)
   s.standby_after = 0;                 // 2 min on a menu with no input (D045; confirmed D102)
   s.standby_full = 0;                  // kept: 10 min (D052)
+  s.settle_code = 0;                   // 1 s before the power cut (Q56)
   s.dial_reversed = 0;                 // kept: normal
   // Clock (D100)
   s.utc_offset_min = -6 * 60;          // kept: US Central with US DST (D027)

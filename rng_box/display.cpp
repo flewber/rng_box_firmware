@@ -2,6 +2,8 @@
 #include <SPI.h>
 #include <GxEPD2_BW.h>
 #include "config.h"
+#include "settings.h"
+#include "wdog.h"
 #include <Fonts/FreeSansBold12pt7b.h>
 
 namespace {
@@ -96,7 +98,8 @@ void display_begin() {
 }
 
 void display_settle() {
-  while (updated && millis() - updated_ms < cfg::PANEL_SETTLE_MS) delay(5);
+  const uint32_t ms = SETTLE_MS[settle_idx(settings().settle_code)];
+  while (updated && millis() - updated_ms < ms) { wdog_alive(); delay(5); }
 }
 
 // Q56: with these lines still high while the latch cuts the 3.3 V rail, unit 2's whole panel

@@ -114,6 +114,8 @@ struct Settings {
   uint8_t oneinn_count_on;    // 1 = show the draw count on 1 in N (default false)
   uint8_t dice_total_off;     // 1 = hide the dice total (default: shown)
   uint8_t dice_count_on;      // 1 = show the roll count (default false)
+  uint8_t settle_code;        // 1.0.3 (Q56): developer, Wait before power off, code into SETTLE_MS via
+                              // settle_idx(); 0 = 1 s (default; older settings read 0)
 };
 
 // Standby after (D045): minutes of no input before standby, except where a mode sets its
@@ -129,6 +131,17 @@ inline uint8_t standby_after_min(uint8_t code) { return STANDBY_AFTER_MIN[(code 
 constexpr uint8_t STANDBY_FULL_MIN[] = {10, 15, 20, 30, 60};
 constexpr uint8_t STANDBY_FULL_COUNT = sizeof STANDBY_FULL_MIN;
 inline uint8_t standby_full_min(uint8_t i) { return STANDBY_FULL_MIN[i < STANDBY_FULL_COUNT ? i : 0]; }
+
+// Wait before power off (Q56, developer setting): time from the last panel update to the power cut.
+// A cut right after a refresh greys the panel a little each time (2 to 13% over 20 cycles); with
+// 0.5 s or more it stays white (panel_cycle_test, 2026-12-31). Each second costs about 1 s at
+// ~19 mA per clock minute. The stored code is shifted so 0 means 1 s.
+constexpr uint16_t SETTLE_MS[] = {0, 500, 1000, 1500, 2000, 4000};
+constexpr const char* SETTLE_NAMES[] = {"0 s", "0.5 s", "1 s", "1.5 s", "2 s", "4 s"};
+constexpr uint8_t SETTLE_COUNT = sizeof SETTLE_MS / sizeof SETTLE_MS[0];
+static_assert(sizeof SETTLE_NAMES / sizeof SETTLE_NAMES[0] == SETTLE_COUNT, "");
+inline uint8_t settle_idx(uint8_t code) { return (code + 2) % SETTLE_COUNT; }
+inline uint8_t settle_code_of(uint8_t idx) { return (idx + SETTLE_COUNT - 2) % SETTLE_COUNT; }
 
 constexpr uint16_t FIRE_LIGHTNING_BASE = 32;
 constexpr int8_t FIRE_LIGHTNING_MIN = -2, FIRE_LIGHTNING_MAX = 3;  // 8 .. 256 generations

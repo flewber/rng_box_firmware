@@ -65,7 +65,7 @@ bool rng_locked(uint8_t i) {
 // locked; Developer mode is a LOCKED row until the last code; the bench rows and "Convert
 // to locked demo mode" only with developer mode on (D031).
 enum SettingsItem : uint8_t { SET_ACTION, SET_ACTION_MODE, SET_STANDBY, SET_STANDBY_AFTER, SET_STANDBY_FULL, SET_FLIP_ANIM, SET_UNLOCK, SET_STORAGE,
-                              SET_ABOUT, SET_DEVELOPER, SET_DIAL, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_RELOCK,
+                              SET_ABOUT, SET_DEVELOPER, SET_DIAL, SET_SETTLE, SET_LATCH, SET_BATTERY, SET_DEMOS, SET_RELOCK,
                               SET_RESTORE, SET_COUNT };  // D100: SET_RESTORE listed after Storage
 uint8_t settings_rows(uint8_t* rows) {
   uint8_t n = 0;
@@ -90,6 +90,8 @@ bool after_open = false;   // Settings > Standby after pop-up list (D048)
 uint8_t after_sel = 0;
 bool full_open = false;    // Settings > Standby full refresh pop-up list (D052)
 uint8_t full_sel = 0;
+bool settle_open = false;  // Settings > Wait before power off pop-up list (Q56, developer)
+uint8_t settle_sel = 0;
 Refresh pending_hint = Refresh::Auto;
 uint32_t last_input_ms = 0, last_alarm_poll_ms = 0;
 uint32_t panel_tag = 0;
@@ -214,6 +216,7 @@ void enter_standby() {
   picker_open = false;
   after_open = false;
   full_open = false;
+  settle_open = false;
   leave_current();
   screen = Screen::Home;  // where the next button wake lands
   home_sel = 0;
@@ -249,6 +252,7 @@ void enter_storage(bool clear = true) {
   picker_open = false;
   after_open = false;
   full_open = false;
+  settle_open = false;
   leave_current();
   screen = Screen::Home;
   home_sel = 0;
@@ -301,7 +305,7 @@ void check_empty_awake() {
   if (screen == Screen::ModePage && cur_mode == ModeId::Battery) return;
   if (!power_battery_empty()) return;
   Serial.printf("[ui] battery empty while awake (VSYS under %u mV)\n", (unsigned)power_empty_mv());
-  picker_open = after_open = full_open = relock_open = false;
+  picker_open = after_open = full_open = settle_open = relock_open = false;
   intro_page = 0;
   leave_current();
   enter_empty();
@@ -315,6 +319,7 @@ void go(Screen s) {
   picker_open = false;
   after_open = false;
   full_open = false;
+  settle_open = false;
   leave_current();
   screen = s;
   dirty = true;
@@ -515,6 +520,21 @@ bool full_event(Event e) {
   else if (e == Event::TurnCCW && full_sel > 0) full_sel--;
   else if (e == Event::Click) { settings().standby_full = full_sel; full_open = false; }
   else if (e == Event::Back) full_open = false;
+  dirty = true;
+  return true;
+}
+
+// Settings > Wait before power off (Q56, developer): pop-up 0 .. 4 s.
+void render_settle(GFXcanvas1& c) {
+  draw::popup(c, SETTLE_NAMES, SETTLE_COUNT, settle_sel, settle_idx(settings().settle_code));
+}
+
+bool settle_event(Event e) {
+  if (!settle_open) return false;
+  if (e == Event::TurnCW && settle_sel + 1 < SETTLE_COUNT) settle_sel++;
+  else if (e == Event::TurnCCW && settle_sel > 0) settle_sel--;
+  else if (e == Event::Click) { settings().settle_code = settle_code_of(settle_sel); settle_open = false; }
+  else if (e == Event::Back) settle_open = false;
   dirty = true;
   return true;
 }
@@ -738,7 +758,7 @@ void handle(Event e) {
       break;
     case Screen::Settings: {
       Settings& s = settings();
-      if (picker_event(e) || after_event(e) || full_event(e) || relock_event(e) || storage_event(e)) break;
+      if (picker_event(e) || after_event(e) || full_event(e) || settle_event(e) || relock_event(e) || storage_event(e)) break;
       uint8_t rows[SET_COUNT], n = settings_rows(rows);
       if (set_sel >= n) set_sel = n - 1;
       const uint8_t item = rows[set_sel];
@@ -758,6 +778,7 @@ void handle(Event e) {
           if (set_sel >= settings_rows(rows)) set_sel = 0;
         }
         else if (item == SET_DIAL) s.dial_reversed = !s.dial_reversed;
+        else if (item == SET_SETTLE) { settle_open = true; settle_sel = settle_idx(s.settle_code); }
         else if (item == SET_LATCH) { open_mode(ModeId::Latch); return; }      // T004/T022
         else if (item == SET_BATTERY) { open_mode(ModeId::Battery); return; }  // T026
         else if (item == SET_DEMOS) { open_mode(ModeId::Demo); return; }      // T025, T028
@@ -833,6 +854,7 @@ void render(GFXcanvas1& c) {
       snprintf(lines[SET_STANDBY_FULL], 44, "Standby full refresh: %u min", standby_full_min(s.standby_full));
       snprintf(lines[SET_FLIP_ANIM], 44, "RNG flip animations: %s", s.flip_anim ? "true" : "false");
       snprintf(lines[SET_DIAL], 44, "%cDial direction: %s", draw::DEV, s.dial_reversed ? "reversed" : "normal");
+      snprintf(lines[SET_SETTLE], 44, "%cWait before power off: %s", draw::DEV, SETTLE_NAMES[settle_idx(s.settle_code)]);
       snprintf(lines[SET_UNLOCK], 44, "Enter unlock code");
       snprintf(lines[SET_DEVELOPER], 44, "%cDeveloper mode: %s", draw::DEV, s.developer ? "true" : "false");
       snprintf(lines[SET_RELOCK], 44, "%cEnter locked mode", draw::DEV);
@@ -852,6 +874,7 @@ void render(GFXcanvas1& c) {
       if (picker_open) render_picker(c);
       if (after_open) render_after(c);
       if (full_open) render_full(c);
+      if (settle_open) render_settle(c);
       if (relock_open) draw::popup(c, RELOCK_ITEMS, 2, relock_sel, -1);
       break;
     }

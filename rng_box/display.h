@@ -16,7 +16,7 @@ enum class Refresh : uint8_t {
 void display_begin();
 // Just before the latch cuts the power, with the panel already hibernated: every line to the
 // panel low (Q56). Restore if the box turns out to stay on.
-void display_settle();  // waits until PANEL_SETTLE_MS after the last update; none if long past
+void display_settle();  // waits out the Wait before power off setting, counted from the last update
 void display_lines_low();
 void display_lines_restore();
 GFXcanvas1& display_canvas();  // render target for the next frame
