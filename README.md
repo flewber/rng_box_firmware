@@ -33,6 +33,7 @@ Toolchain versions are pinned per sketch in `sketch.yaml` (arduino-pico 6.4.0, G
 | `input_check/` | Carrier bring-up: raw encoder and button states, quadrature step count |
 | `latch_cycle/` | Latch bring-up (T038): HOLD on for 10 s, release, Back wakes it, loop. LED blinks if the box is still on 5 s after the release |
 | `panel_off_test/` | Why the panel greys after switch-off (Q56): the T016 border settings again on the carrier pins, first with power kept on, then with the latch really cutting it. Stick click = next, Back = repeat, Action = start again |
+| `panel_cycle_test/` | Grey that builds up (Q56): 20 automatic cycles of partial refresh and real shutdown, display lines low vs floating, with refresh-only and shutdown-only controls and a clean white patch to compare with |
 | `power_check/` | Carrier bring-up: VBUS, VSYS and GP28 once a second, logged in RAM (`d` dumps it after a USB unplug) |
 | `bench_clear/` | Library for every carrier test sketch: hold Generate 5 s to clear the screen to white and sleep the panel |
 | `splash_demo/` | Startup splash with Alec's emblem and credit line (D017); bitmap made by `tools/bitmap_to_header.py` from `assets/` |
